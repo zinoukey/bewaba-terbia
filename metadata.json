@@ -1,0 +1,6 @@
+{
+  "name": "بوابة التربية | Bewaba Tarbia",
+  "description": "منصة التحضير والتكوين والتطوير المهني في قطاع التربية بالجزائر — كتب متخصصة، مكتبة رقمية، واختبارات تفاعلية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

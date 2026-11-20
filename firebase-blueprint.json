@@ -1,0 +1,305 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Physical or digital educational publication in the Bewaba Tarbia catalog.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 220 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 8000 },
+        "shortDescription": { "type": "string", "maxLength": 500 },
+        "coverImage": { "type": "string", "maxLength": 600 },
+        "gallery": { "type": "array" },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetRole": { "type": "string", "maxLength": 120 },
+        "examType": { "type": "string", "maxLength": 120 },
+        "format": { "type": "string", "enum": ["physical", "digital", "bundle"] },
+        "price": { "type": "number" },
+        "stockQuantity": { "type": "number" },
+        "availability": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock", "digital_instant"] },
+        "edition": { "type": "string", "maxLength": 80 },
+        "pageCount": { "type": "number" },
+        "digitalAssetId": { "type": "string", "maxLength": 128 },
+        "isPublished": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "salesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "categoryId", "format", "price", "stockQuantity", "isPublished"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Educational catalog category by role or competition.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 140, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "displayOrder": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["name", "slug", "displayOrder", "isActive"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order with immutable product snapshots and server-calculated totals.",
+      "type": "object",
+      "properties": {
+        "orderReference": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^BT-[A-Z0-9-]+$" },
+        "customerName": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "phoneNumber": { "type": "string", "minLength": 9, "maxLength": 20 },
+        "wilaya": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "wilayaCode": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "commune": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "deliveryAddress": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash_on_delivery", "admin_verified_transfer"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "verified", "paid", "refunded"] },
+        "orderStatus": { "type": "string", "enum": ["new", "pending_confirmation", "confirmed", "preparing", "shipped", "delivered", "cancelled"] },
+        "statusHistory": { "type": "array" },
+        "customerNotes": { "type": "string", "maxLength": 600 },
+        "internalNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderReference", "customerName", "phoneNumber", "wilaya", "commune", "deliveryAddress", "items", "subtotal", "deliveryFee", "totalAmount", "paymentMethod", "paymentStatus", "orderStatus"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Platform configuration, delivery fees by wilaya, currency, SEO defaults, and legal pages.",
+      "type": "object",
+      "properties": {
+        "brandNameAr": { "type": "string", "maxLength": 120 },
+        "brandNameFr": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 260 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "contactEmail": { "type": "string", "maxLength": 140 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "contactAddress": { "type": "string", "maxLength": 240 },
+        "deliveryConfig": { "type": "object" },
+        "seoDefaults": { "type": "object" },
+        "socialLinks": { "type": "object" },
+        "legalPages": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandNameAr", "currency", "deliveryConfig"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized platform administrator record keyed by Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "editor", "order_manager"] },
+        "permissions": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "isActive"]
+    },
+    "DigitalAsset": {
+      "title": "DigitalAsset",
+      "description": "Protected digital document or educational resource metadata.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "targetRole": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "fileType": { "type": "string", "maxLength": 40 },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "accessPolicy": { "type": "string", "enum": ["free", "paid_verified"] },
+        "active": { "type": "boolean" },
+        "downloadCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "accessPolicy", "active"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Public multiple-choice question prompt and options (excludes correct answer key).",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "targetRole": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "questionText": { "type": "string", "minLength": 4, "maxLength": 2000 },
+        "questionType": { "type": "string", "enum": ["mcq"] },
+        "options": { "type": "array" },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "sourceReference": { "type": "string", "maxLength": 300 },
+        "isPublished": { "type": "boolean" }
+      },
+      "required": ["targetRole", "subject", "questionText", "questionType", "options", "isPublished"]
+    },
+    "QuestionKey": {
+      "title": "QuestionKey",
+      "description": "Admin/server-only answer key and explanation isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "correctAnswerIndex": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["questionId", "correctAnswerIndex"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Interactive assessment configuration.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "targetRole": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "durationMinutes": { "type": "number" },
+        "questionIds": { "type": "array" },
+        "isPublished": { "type": "boolean" }
+      },
+      "required": ["title", "slug", "targetRole", "durationMinutes", "questionIds", "isPublished"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Training course foundation.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 5000 },
+        "coverImage": { "type": "string", "maxLength": 600 },
+        "targetRole": { "type": "string", "maxLength": 120 },
+        "price": { "type": "number" },
+        "publicationStatus": { "type": "string", "enum": ["draft", "published", "archived"] }
+      },
+      "required": ["title", "slug", "targetRole", "price", "publicationStatus"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Written training lesson belonging to a course.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "resourceIds": { "type": "array" },
+        "displayOrder": { "type": "number" },
+        "isPublished": { "type": "boolean" }
+      },
+      "required": ["courseId", "title", "content", "displayOrder", "isPublished"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Educational article or official sector update.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 220 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "maxLength": 25000 },
+        "coverImage": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "maxLength": 100 },
+        "sourceReference": { "type": "string", "maxLength": 300 },
+        "publicationStatus": { "type": "string", "enum": ["draft", "published"] },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "excerpt", "content", "category", "publicationStatus"]
+    },
+    "Promotion": {
+      "title": "Promotion",
+      "description": "Discount rule managed by admins and applied server-side.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "productIds": { "type": "array" },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed_dzd"] },
+        "discountValue": { "type": "number" },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["title", "discountType", "discountValue", "active"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Contact inquiry submitted by visitors and readable only by admins.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "subject", "message"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Educational books and digital products catalog."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Catalog categories."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Private customer orders (admin read/write only)."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Public site and delivery settings."
+    },
+    "/adminUsers/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized administrator records."
+    },
+    "/digitalAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/DigitalAsset" },
+      "description": "Digital resource catalog metadata (paths hidden for paid items)."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Public question prompts and options."
+    },
+    "/questionKeys/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionKey" },
+      "description": "Protected answer keys and explanations (admin only)."
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Interactive practice tests."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Training courses."
+    },
+    "/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Course lessons."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Educational articles and sector updates."
+    },
+    "/promotions/{promotionId}": {
+      "schema": { "$ref": "#/entities/Promotion" },
+      "description": "Active promotional discounts."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Visitor contact inquiries (admin read only)."
+    }
+  }
+}

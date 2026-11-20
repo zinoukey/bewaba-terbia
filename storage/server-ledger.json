@@ -1,0 +1,8 @@
+{
+  "orders": {},
+  "idempotency": {},
+  "reservedStock": {},
+  "syncedOrderIds": {},
+  "contactMessages": [],
+  "downloadCounts": {}
+}
