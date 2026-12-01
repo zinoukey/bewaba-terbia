@@ -95,6 +95,6 @@ test('validateAdminUserInput and role permission checks enforce constraints', ()
   assert.equal(canAccessAdminSection('editor', undefined, 'articles'), true);
   assert.equal(canAccessAdminSection('editor', undefined, 'users'), false);
   assert.equal(canAccessAdminSection('order_manager', undefined, 'orders'), true);
-  assert.equal(canAccessAdminSection('order_manager', undefined, 'exams'), false);
+  assert.equal(canAccessAdminSection('order_manager', undefined, 'exam_documents'), false);
   assert.deepEqual(normalizeAdminPermissions('super_admin', ['orders']), ['*']);
 });

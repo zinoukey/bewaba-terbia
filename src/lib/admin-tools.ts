@@ -3,8 +3,8 @@ import {
   PAYMENT_STATUS_LABELS,
   type AdminUser,
   type Order,
-} from '../types/domain';
-import { isValidDocumentId } from './validation';
+} from '../types/domain.ts';
+import { isValidDocumentId } from './validation.ts';
 
 export type AdminRole = AdminUser['role'];
 
@@ -20,10 +20,7 @@ export const ADMIN_SECTION_KEYS = [
   'products',
   'categories',
   'digital_assets',
-  'questions',
-  'exams',
-  'courses',
-  'lessons',
+  'exam_documents',
   'articles',
   'promotions',
   'reports',
@@ -39,10 +36,7 @@ export const ADMIN_PERMISSION_LABELS: Record<AdminSectionKey, string> = {
   products: 'المنتجات والكتب',
   categories: 'التصنيفات',
   digital_assets: 'الأصول الرقمية',
-  questions: 'بنك الأسئلة',
-  exams: 'الاختبارات التفاعلية',
-  courses: 'المسارات التكوينية',
-  lessons: 'الدروس',
+  exam_documents: 'بنك الفروض والاختبارات PDF',
   articles: 'المقالات',
   promotions: 'العروض والخصومات',
   reports: 'التقارير والرسائل',
@@ -57,10 +51,7 @@ export const DEFAULT_PERMISSIONS_BY_ROLE: Record<AdminRole, string[]> = {
     'products',
     'categories',
     'digital_assets',
-    'questions',
-    'exams',
-    'courses',
-    'lessons',
+    'exam_documents',
     'articles',
     'promotions',
   ],

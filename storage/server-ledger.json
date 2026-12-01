@@ -4,5 +4,8 @@
   "reservedStock": {},
   "syncedOrderIds": {},
   "contactMessages": [],
-  "downloadCounts": {}
+  "downloadCounts": {
+    "examdoc:examdoc-bac-2025-math-sciences": 1,
+    "asset-free-law-summary": 2
+  }
 }

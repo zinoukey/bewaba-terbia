@@ -5,15 +5,13 @@ export interface LocalizationDictionary {
   brandSubtitle: string;
   nav: {
     books: string;
+    examDocuments: string;
     library: string;
-    tests: string;
-    courses: string;
     articles: string;
     cart: string;
   };
   cta: {
     exploreBooks: string;
-    testLevel: string;
     discoverPath: string;
   };
   currencySymbol: string;
@@ -22,36 +20,32 @@ export interface LocalizationDictionary {
 export const LOCALE_STRINGS: Record<SupportedLocale, LocalizationDictionary> = {
   ar: {
     brandName: 'بوابة التربية',
-    brandSubtitle: 'منصة التحضير والتكوين والتطوير المهني في قطاع التربية بالجزائر',
+    brandSubtitle: 'منصة التحضير والتطوير المهني في قطاع التربية بالجزائر',
     nav: {
       books: 'الكتب والأدلة',
+      examDocuments: 'بنك الاختبارات',
       library: 'المكتبة الرقمية',
-      tests: 'الاختبارات',
-      courses: 'التكوين',
       articles: 'المقالات',
       cart: 'السلة',
     },
     cta: {
       exploreBooks: 'اكتشف الكتب',
-      testLevel: 'اختبر مستواك',
       discoverPath: 'اكتشف مسارك',
     },
     currencySymbol: 'دج',
   },
   fr: {
     brandName: 'Bewaba Tarbia',
-    brandSubtitle: 'Plateforme de préparation aux concours et formation professionnelle en Algérie',
+    brandSubtitle: 'Plateforme de préparation aux concours et développement professionnel en Algérie',
     nav: {
       books: 'Ouvrages',
+      examDocuments: 'Banque d’examens PDF',
       library: 'Bibliothèque numérique',
-      tests: 'Tests interactifs',
-      courses: 'Formations',
       articles: 'Articles',
       cart: 'Panier',
     },
     cta: {
       exploreBooks: 'Découvrir les livres',
-      testLevel: 'Tester votre niveau',
       discoverPath: 'Découvrir votre parcours',
     },
     currencySymbol: 'DA',

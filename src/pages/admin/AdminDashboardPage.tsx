@@ -51,7 +51,7 @@ export function AdminDashboardPage() {
       await initializeSeedCatalogInFirestore();
       await refreshCatalog();
       await loadData();
-      setFeedback('تمت تهيئة الجداول الأساسية (الكتب، التصنيفات، الولايـات الـ 58، الاختبارات، والمقالات) في Firestore بنجاح.');
+      setFeedback('تمت تهيئة الجداول الأساسية (الكتب، التصنيفات، الولايات الـ 58، بنك الاختبارات PDF، والمقالات) في Firestore بنجاح.');
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'تعذر تهيئة البيانات في Firestore.');
     } finally {
@@ -186,7 +186,7 @@ export function AdminDashboardPage() {
               قاعدة بيانات Firestore لم تُهيّأ بعد
             </h2>
             <p className="text-xs text-amber-900 mt-1">
-              اضغط لكتابة الكتالوج الأولي وإعدادات الولايات الـ 58 والاختبارات مباشرة في Firestore.
+              اضغط لكتابة الكتالوج الأولي وإعدادات الولايات الـ 58 وبنك الاختبارات PDF مباشرة في Firestore.
             </p>
           </div>
           <button

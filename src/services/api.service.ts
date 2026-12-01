@@ -1,5 +1,5 @@
 import type { CheckoutInput } from '../lib/validation';
-import type { DigitalAsset, Order, OrderStatus, PaymentStatus } from '../types/domain';
+import type { DigitalAsset, ExamDocument, Order, OrderStatus, PaymentStatus } from '../types/domain';
 
 export async function submitOrder(payload: CheckoutInput): Promise<{
   orderReference: string;
@@ -189,7 +189,7 @@ export async function fetchAdminDigitalAssets(
 export async function uploadAdminDigitalAssetFile(
   idToken: string,
   payload: { fileName: string; contentBase64?: string; textContent?: string },
-): Promise<{ storagePath: string; sizeBytes?: number }> {
+): Promise<{ storagePath: string; sizeBytes?: number; fileType?: string }> {
   const res = await fetch('/api/admin/digital-assets/upload', {
     method: 'POST',
     headers: {
@@ -225,4 +225,78 @@ export async function deleteAdminDigitalAsset(idToken: string, assetId: string):
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'تعذر حذف الأصل الرقمي.');
 }
+
+export async function fetchAdminExamDocuments(idToken: string): Promise<ExamDocument[]> {
+  const res = await fetch('/api/admin/exam-documents', {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'تعذر تحميل وثائق الاختبارات.');
+  return data.documents ?? [];
+}
+
+export async function uploadAdminExamPdf(
+  idToken: string,
+  payload: { fileName: string; contentBase64: string },
+): Promise<{ storagePath: string; fileName: string; fileSizeBytes: number }> {
+  const res = await fetch('/api/admin/exam-documents/upload', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'تعذر رفع ملف PDF إلى الخادم.');
+  return data;
+}
+
+export async function saveAdminExamDocumentOnServer(
+  idToken: string,
+  docPayload: ExamDocument,
+): Promise<ExamDocument> {
+  const res = await fetch('/api/admin/exam-documents/save', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(docPayload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'تعذر حفظ سجل الامتحان على الخادم.');
+  return data.document;
+}
+
+export async function deleteAdminExamDocumentOnServer(idToken: string, docId: string): Promise<void> {
+  const res = await fetch(`/api/admin/exam-documents/${encodeURIComponent(docId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'تعذر حذف سجل الامتحان.');
+}
+
+export async function triggerExamPdfDownload(
+  url: string,
+  options?: { bearerToken?: string; fallbackFileName?: string; directExternalUrl?: string | null },
+): Promise<string> {
+  if (options?.directExternalUrl) {
+    const a = document.createElement('a');
+    a.href = options.directExternalUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.download = options.fallbackFileName || 'exam-document.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return options.fallbackFileName || 'exam-document.pdf';
+  }
+  return downloadDigitalAssetBlob(url, {
+    bearerToken: options?.bearerToken,
+    fallbackFileName: options?.fallbackFileName || 'exam-document.pdf',
+  });
+}
+
 

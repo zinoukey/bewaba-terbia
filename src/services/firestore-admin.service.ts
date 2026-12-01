@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestore-errors';
+import { normalizeAdSenseConfig } from '../lib/adsense';
 import { computeAvailability } from '../lib/pricing';
 import {
   SEED_ARTICLES,
@@ -18,6 +19,7 @@ import {
   SEED_COURSES,
   SEED_DIGITAL_ASSETS,
   SEED_EXAMS,
+  SEED_EXAM_DOCUMENTS,
   SEED_LESSONS,
   SEED_PRODUCTS,
   SEED_PROMOTIONS,
@@ -32,6 +34,7 @@ import type {
   Course,
   DigitalAsset,
   Exam,
+  ExamDocument,
   Lesson,
   Order,
   Product,
@@ -151,6 +154,7 @@ export async function adminSaveSiteSettings(settings: SiteSettings): Promise<voi
       seoDefaults: settings.seoDefaults,
       socialLinks: settings.socialLinks,
       legalPages: settings.legalPages,
+      adsenseConfig: normalizeAdSenseConfig(settings.adsenseConfig),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -298,6 +302,39 @@ export async function adminSaveDigitalAsset(asset: DigitalAsset, isNew: boolean,
     await setDoc(doc(db, 'digitalAssets', asset.id), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `digitalAssets/${asset.id}`);
+  }
+}
+
+export async function adminSaveExamDocument(
+  examDoc: ExamDocument,
+  isNew: boolean,
+  existingCreatedAt?: unknown,
+): Promise<void> {
+  const path = `examDocuments/${examDoc.id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      title: examDoc.title.trim(),
+      slug: examDoc.slug.trim(),
+      description: examDoc.description ?? '',
+      educationLevel: examDoc.educationLevel,
+      gradeLabel: examDoc.gradeLabel.trim(),
+      subject: examDoc.subject.trim(),
+      academicYear: examDoc.academicYear.trim(),
+      term: examDoc.term,
+      examType: examDoc.examType,
+      publishedDate: examDoc.publishedDate,
+      isPublished: Boolean(examDoc.isPublished),
+      downloadCount: Number(examDoc.downloadCount ?? 0),
+      attachments: examDoc.attachments.slice(0, 12),
+      createdAt: isNew ? serverTimestamp() : existingCreatedAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof examDoc.durationMinutes === 'number' && examDoc.durationMinutes > 0) {
+      payload.durationMinutes = Number(examDoc.durationMinutes);
+    }
+    await setDoc(doc(db, 'examDocuments', examDoc.id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
@@ -552,6 +589,27 @@ export async function initializeSeedCatalogInFirestore(): Promise<void> {
         displayOrder: l.displayOrder,
         isPublished: l.isPublished,
       });
+    }
+    for (const ed of SEED_EXAM_DOCUMENTS) {
+      const payload: Record<string, unknown> = {
+        title: ed.title,
+        slug: ed.slug,
+        description: ed.description,
+        educationLevel: ed.educationLevel,
+        gradeLabel: ed.gradeLabel,
+        subject: ed.subject,
+        academicYear: ed.academicYear,
+        term: ed.term,
+        examType: ed.examType,
+        publishedDate: ed.publishedDate,
+        isPublished: ed.isPublished,
+        downloadCount: ed.downloadCount,
+        attachments: ed.attachments,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (ed.durationMinutes) payload.durationMinutes = ed.durationMinutes;
+      batch3.set(doc(db, 'examDocuments', ed.id), payload);
     }
     await batch3.commit();
   } catch (err) {

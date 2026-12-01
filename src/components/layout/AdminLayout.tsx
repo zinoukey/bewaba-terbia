@@ -6,8 +6,6 @@ import {
   FileCheck2,
   FileText,
   FolderTree,
-  GraduationCap,
-  HelpCircle,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -37,11 +35,8 @@ const ADMIN_NAV: Array<{
   { to: '/admin/orders', label: 'الطلبات', icon: ShoppingCart, section: 'orders' },
   { to: '/admin/products', label: 'المنتجات والكتب', icon: BookOpen, section: 'products' },
   { to: '/admin/categories', label: 'التصنيفات', icon: FolderTree, section: 'categories' },
-  { to: '/admin/digital-assets', label: 'الأصول الرقمية', icon: FileCheck2, section: 'digital_assets' },
-  { to: '/admin/questions', label: 'بنك الأسئلة', icon: HelpCircle, section: 'questions' },
-  { to: '/admin/exams', label: 'الاختبارات', icon: FileText, section: 'exams' },
-  { to: '/admin/courses', label: 'المسارات التكوينية', icon: GraduationCap, section: 'courses' },
-  { to: '/admin/lessons', label: 'الدروس', icon: BookOpen, section: 'lessons' },
+  { to: '/admin/digital-assets', label: 'المكتبة الرقمية (PDF)', icon: FileCheck2, section: 'digital_assets' },
+  { to: '/admin/exam-documents', label: 'بنك الفروض والاختبارات PDF', icon: FileText, section: 'exam_documents' },
   { to: '/admin/articles', label: 'المقالات', icon: Newspaper, section: 'articles' },
   { to: '/admin/promotions', label: 'العروض والخصومات', icon: Percent, section: 'promotions' },
   { to: '/admin/reports', label: 'التقارير والرسائل', icon: BarChart3, section: 'reports' },
@@ -96,6 +91,7 @@ export function AdminLayout() {
     canAccessAdminSection(adminRole, adminPermissions, item.section),
   );
   const canCreateProduct = canAccessAdminSection(adminRole, adminPermissions, 'products');
+  const canManageDigital = canAccessAdminSection(adminRole, adminPermissions, 'digital_assets');
   const canCreateArticle = canAccessAdminSection(adminRole, adminPermissions, 'articles');
 
   useEffect(() => {
@@ -235,6 +231,14 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {canManageDigital && (
+              <Link
+                to="/admin/digital-assets"
+                className="px-3 py-1.5 bg-[#2D8FCB] text-white text-xs font-bold rounded-lg hover:bg-[#1E75AC] whitespace-nowrap"
+              >
+                + إضافة كتاب PDF
+              </Link>
+            )}
             {canCreateArticle && (
               <Link
                 to="/admin/articles"

@@ -14,10 +14,6 @@ import { CartProvider } from './context/CartContext';
 import { CatalogProvider } from './context/CatalogContext';
 import {
   AdminArticlesPage,
-  AdminCoursesPage,
-  AdminExamsPage,
-  AdminLessonsPage,
-  AdminQuestionsPage,
   AdminReportsPage,
 } from './pages/admin/AdminLearningManagementPages';
 import {
@@ -26,6 +22,7 @@ import {
   AdminPromotionsPage,
 } from './pages/admin/AdminCatalogManagementPages';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
+import { AdminExamDocumentsPage } from './pages/admin/AdminExamDocumentsPage';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminOrderDetailPage, AdminOrdersPage } from './pages/admin/AdminOrdersPage';
 import { AdminProductFormPage } from './pages/admin/AdminProductFormPage';
@@ -37,15 +34,13 @@ import { BookDetailPage } from './pages/public/BookDetailPage';
 import { BooksPage } from './pages/public/BooksPage';
 import { CartPage } from './pages/public/CartPage';
 import { CheckoutPage } from './pages/public/CheckoutPage';
-import { CourseDetailPage } from './pages/public/CourseDetailPage';
-import { CoursesPage } from './pages/public/CoursesPage';
 import { DigitalLibraryPage } from './pages/public/DigitalLibraryPage';
+import { ExamDocumentDetailPage } from './pages/public/ExamDocumentDetailPage';
+import { ExamDocumentsPage } from './pages/public/ExamDocumentsPage';
 import { HomePage } from './pages/public/HomePage';
 import { AboutPage, ContactPage, FaqPage, PrivacyPage, TermsPage } from './pages/public/InfoPages';
 import { OrderSuccessPage } from './pages/public/OrderSuccessPage';
 import { SearchPage } from './pages/public/SearchPage';
-import { TestAttemptPage } from './pages/public/TestAttemptPage';
-import { TestsPage } from './pages/public/TestsPage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -97,10 +92,8 @@ export default function App() {
                   <Route path="/order-success/:reference" element={<OrderSuccessPage />} />
                   <Route path="/track-order" element={<OrderSuccessPage />} />
                   <Route path="/digital-library" element={<DigitalLibraryPage />} />
-                  <Route path="/tests" element={<TestsPage />} />
-                  <Route path="/tests/:id" element={<TestAttemptPage />} />
-                  <Route path="/courses" element={<CoursesPage />} />
-                  <Route path="/courses/:slug" element={<CourseDetailPage />} />
+                  <Route path="/exam-documents" element={<ExamDocumentsPage />} />
+                  <Route path="/exam-documents/:slug" element={<ExamDocumentDetailPage />} />
                   <Route path="/articles" element={<ArticlesPage />} />
                   <Route path="/articles/:slug" element={<ArticleDetailPage />} />
                   <Route path="/about" element={<AboutPage />} />
@@ -130,10 +123,7 @@ export default function App() {
                   <Route path="orders/:id" element={<RequireAdminSection section="orders"><AdminOrderDetailPage /></RequireAdminSection>} />
                   <Route path="categories" element={<RequireAdminSection section="categories"><AdminCategoriesPage /></RequireAdminSection>} />
                   <Route path="digital-assets" element={<RequireAdminSection section="digital_assets"><AdminDigitalAssetsPage /></RequireAdminSection>} />
-                  <Route path="questions" element={<RequireAdminSection section="questions"><AdminQuestionsPage /></RequireAdminSection>} />
-                  <Route path="exams" element={<RequireAdminSection section="exams"><AdminExamsPage /></RequireAdminSection>} />
-                  <Route path="courses" element={<RequireAdminSection section="courses"><AdminCoursesPage /></RequireAdminSection>} />
-                  <Route path="lessons" element={<RequireAdminSection section="lessons"><AdminLessonsPage /></RequireAdminSection>} />
+                  <Route path="exam-documents" element={<RequireAdminSection section="exam_documents"><AdminExamDocumentsPage /></RequireAdminSection>} />
                   <Route path="articles" element={<RequireAdminSection section="articles"><AdminArticlesPage /></RequireAdminSection>} />
                   <Route path="promotions" element={<RequireAdminSection section="promotions"><AdminPromotionsPage /></RequireAdminSection>} />
                   <Route path="settings" element={<RequireAdminSection section="settings"><AdminSettingsPage /></RequireAdminSection>} />

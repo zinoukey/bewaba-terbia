@@ -10,7 +10,7 @@ export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') ?? '';
   const [term, setTerm] = useState(initialQuery);
-  const { products, articles, digitalLibrary, exams, courses } = useCatalog();
+  const { products, articles, digitalLibrary, examDocuments } = useCatalog();
 
   useEffect(() => {
     setTerm(searchParams.get('q') ?? '');
@@ -19,7 +19,7 @@ export function SearchPage() {
   useEffect(() => {
     applySeoMetadata({
       title: term ? `نتائج البحث: ${term} — بوابة التربية` : 'البحث في بوابة التربية',
-      description: 'ابحث في كتب المسابقات التربوية، المكتبة الرقمية، الاختبارات التفاعلية، والمقالات.',
+      description: 'ابحث في كتب المسابقات التربوية، بنك الفروض والاختبارات PDF، المكتبة الرقمية، والمقالات.',
     });
   }, [term]);
 
@@ -27,7 +27,7 @@ export function SearchPage() {
 
   const results = useMemo(() => {
     if (!q) {
-      return { products: [], articles: [], digitalLibrary: [], exams: [], courses: [] };
+      return { products: [], articles: [], digitalLibrary: [], examDocuments: [] };
     }
     return {
       products: products.filter((p) =>
@@ -39,21 +39,21 @@ export function SearchPage() {
       digitalLibrary: digitalLibrary.filter((d) =>
         `${d.title} ${d.description} ${d.targetRole} ${d.subject}`.toLowerCase().includes(q),
       ),
-      exams: exams.filter((e) =>
-        `${e.title} ${e.description} ${e.targetRole} ${e.subject}`.toLowerCase().includes(q),
-      ),
-      courses: courses.filter((c) =>
-        `${c.title} ${c.description} ${c.targetRole}`.toLowerCase().includes(q),
+      examDocuments: examDocuments.filter(
+        (ed) =>
+          ed.isPublished &&
+          `${ed.title} ${ed.description} ${ed.subject} ${ed.gradeLabel} ${ed.academicYear}`
+            .toLowerCase()
+            .includes(q),
       ),
     };
-  }, [q, products, articles, digitalLibrary, exams, courses]);
+  }, [q, products, articles, digitalLibrary, examDocuments]);
 
   const totalMatches =
     results.products.length +
     results.articles.length +
     results.digitalLibrary.length +
-    results.exams.length +
-    results.courses.length;
+    results.examDocuments.length;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +77,7 @@ export function SearchPage() {
           type="search"
           value={term}
           onChange={(e) => setTerm(e.target.value)}
-          placeholder="اكتب عنوان كتاب، رتبة مهنية، موضوع تشريع، أو اختبار..."
+          placeholder="اكتب عنوان كتاب، رتبة مهنية، موضوع تشريع، أو موضوع امتحان PDF..."
           className="flex-1 bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm"
         />
         <button
@@ -91,7 +91,7 @@ export function SearchPage() {
       {!q ? (
         <EmptyState
           title="ابدأ بكتابة كلمة البحث"
-          description="يمكنك البحث عن الكتب الورقية والرقمية، المقالات التربوية، الاختبارات التجريبية، والمواد التعليمية."
+          description="يمكنك البحث عن الكتب الورقية والرقمية، بنك الفروض والاختبارات PDF، والمقالات التربوية."
           actionLabel="تصفح كل الكتب"
           actionTo="/books"
         />
@@ -117,20 +117,20 @@ export function SearchPage() {
             </section>
           )}
 
-          {results.exams.length > 0 && (
+          {results.examDocuments.length > 0 && (
             <section>
               <h2 className="text-lg font-extrabold text-[#123B5D] mb-4">
-                الاختبارات التفاعلية ({results.exams.length})
+                بنك الفروض والاختبارات PDF ({results.examDocuments.length})
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {results.exams.map((e) => (
+                {results.examDocuments.map((ed) => (
                   <Link
-                    key={e.id}
-                    to={`/tests/${e.id}`}
+                    key={ed.id}
+                    to={`/exam-documents/${ed.slug}`}
                     className="p-5 bg-white border border-slate-200 rounded-xl hover:border-[#2D8FCB]"
                   >
-                    <h3 className="font-bold text-[#123B5D] mb-1">{e.title}</h3>
-                    <p className="text-xs text-slate-600">{e.description}</p>
+                    <h3 className="font-bold text-[#123B5D] mb-1">{ed.title}</h3>
+                    <p className="text-xs text-slate-600 line-clamp-2">{ed.description}</p>
                   </Link>
                 ))}
               </div>
@@ -177,25 +177,6 @@ export function SearchPage() {
             </section>
           )}
 
-          {results.courses.length > 0 && (
-            <section>
-              <h2 className="text-lg font-extrabold text-[#123B5D] mb-4">
-                مسارات التكوين ({results.courses.length})
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {results.courses.map((c) => (
-                  <Link
-                    key={c.id}
-                    to={`/courses/${c.slug}`}
-                    className="p-5 bg-white border border-slate-200 rounded-xl hover:border-[#2D8FCB]"
-                  >
-                    <h3 className="font-bold text-[#123B5D] mb-1">{c.title}</h3>
-                    <p className="text-xs text-slate-600">{c.description}</p>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       )}
     </div>

@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BookOpen, CheckCircle2, FileText, GraduationCap } from 'lucide-react';
+import { ArrowLeft, BookOpen, FileCheck2, FileText } from 'lucide-react';
 import { ProductCard } from '../../components/catalog/ProductCard';
 import { SafeImage } from '../../components/common/SafeImage';
 import { LoadingState } from '../../components/common/StateViews';
 import { useCatalog } from '../../context/CatalogContext';
 import { applySeoMetadata } from '../../lib/seo';
-import { TARGET_ROLES } from '../../types/domain';
+import {
+  EXAM_EDUCATION_LEVEL_LABELS,
+  EXAM_TERM_LABELS,
+  TARGET_ROLES,
+} from '../../types/domain';
 
 export function HomePage() {
   const {
@@ -14,8 +18,7 @@ export function HomePage() {
     products,
     categories,
     digitalLibrary,
-    exams,
-    courses,
+    examDocuments,
     articles,
     siteSettings,
   } = useCatalog();
@@ -45,6 +48,7 @@ export function HomePage() {
   const featuredProducts = products.filter((p) => p.isFeatured).slice(0, 6);
   const displayProducts = featuredProducts.length > 0 ? featuredProducts : products.slice(0, 6);
   const freeResources = digitalLibrary.filter((d) => d.accessPolicy === 'free').slice(0, 3);
+  const featuredExamDocs = examDocuments.filter((d) => d.isPublished).slice(0, 3);
 
   return (
     <div>
@@ -61,7 +65,7 @@ export function HomePage() {
               </h1>
               <p className="text-base text-slate-600 leading-relaxed mb-8 max-w-xl">
                 تجمع بوابة التربية بين الكتب المرجعية الورقية والرقمية، المكتبة التربوية،
-                الاختبارات التفاعلية في التشريع المدرسي وعلوم التربية، ومسارات التكوين المنهجي
+                بنك الفروض والاختبارات الرسمية بصيغة PDF، والمقالات التربوية الموثقة
                 للمترشحين والأساتذة والمديرين.
               </p>
 
@@ -74,10 +78,10 @@ export function HomePage() {
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <Link
-                  to="/tests"
-                  className="inline-flex items-center gap-2 px-5 py-3 bg-white border border-slate-300 text-[#123B5D] text-sm font-bold rounded-lg hover:border-[#123B5D] transition-colors whitespace-nowrap"
+                  to="/exam-documents"
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-white border border-[#006233] text-[#006233] text-sm font-bold rounded-lg hover:bg-[#006233] hover:text-white transition-colors whitespace-nowrap"
                 >
-                  اختبر مستواك
+                  بنك الاختبارات PDF
                 </Link>
                 <a
                   href="#discover-path"
@@ -178,8 +182,8 @@ export function HomePage() {
                 اكتشف مسارك حسب الرتبة المستهدفة
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed mb-6">
-                اختر الرتبة أو المسابقة التي تحضّر لها للوصول مباشرة إلى الكتب المناسبة والاختبارات
-                التدريبية المرتبطة بها.
+                اختر الرتبة أو المسابقة التي تحضّر لها للوصول مباشرة إلى الكتب والمراجع
+                التربوية المرتبطة بها.
               </p>
 
               <div className="space-y-3">
@@ -238,39 +242,40 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Digital Library, Interactive Tests & Training Previews */}
+      {/* Exam Documents PDF & Digital Library Previews */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Interactive Tests */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Exam Documents PDF Bank */}
           <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col">
             <div className="flex items-center gap-2.5 text-[#123B5D] mb-3">
-              <CheckCircle2 className="w-5 h-5 text-[#2D8FCB]" aria-hidden="true" />
-              <h2 className="text-lg font-extrabold">الاختبارات التفاعلية</h2>
+              <FileCheck2 className="w-5 h-5 text-[#2D8FCB]" aria-hidden="true" />
+              <h2 className="text-lg font-extrabold">بنك الفروض والاختبارات PDF</h2>
             </div>
             <p className="text-sm text-slate-600 mb-5 leading-relaxed">
-              تدرّب على نماذج الأسئلة متعددة الخيارات مع توقيت اختياري وتصحيح آلي عبر الخادم
-              وشرح مرجعي للإجابات.
+              مواضيع الفروض والاختبارات الفصلية والامتحانات الرسمية مع المعاينة المباشرة داخل
+              الموقع والتصحيح النموذجي المنفصل للتحميل.
             </p>
             <ul className="space-y-3 mb-6 flex-1">
-              {exams.slice(0, 2).map((exam) => (
-                <li key={exam.id} className="pb-3 border-b border-slate-100 last:border-0">
+              {featuredExamDocs.map((docItem) => (
+                <li key={docItem.id} className="pb-3 border-b border-slate-100 last:border-0">
                   <Link
-                    to={`/tests/${exam.id}`}
+                    to={`/exam-documents/${docItem.slug}`}
                     className="text-sm font-bold text-[#123B5D] hover:text-[#2D8FCB] block"
                   >
-                    {exam.title}
+                    {docItem.title}
                   </Link>
                   <span className="text-xs text-slate-500">
-                    {exam.targetRole} · {exam.durationMinutes} دقيقة
+                    {EXAM_EDUCATION_LEVEL_LABELS[docItem.educationLevel]} · {docItem.subject} ·{' '}
+                    {EXAM_TERM_LABELS[docItem.term]}
                   </span>
                 </li>
               ))}
             </ul>
             <Link
-              to="/tests"
+              to="/exam-documents"
               className="inline-flex items-center justify-center px-4 py-2.5 border border-[#123B5D] text-[#123B5D] text-sm font-bold rounded-lg hover:bg-[#123B5D] hover:text-white transition-colors"
             >
-              بدء اختبار تجريبي
+              تصفح بنك الاختبارات PDF
             </Link>
           </div>
 
@@ -281,8 +286,8 @@ export function HomePage() {
               <h2 className="text-lg font-extrabold">المكتبة الرقمية</h2>
             </div>
             <p className="text-sm text-slate-600 mb-5 leading-relaxed">
-              ملخصات مفتوحة ومجانية للتحضير الأولي، إلى جانب الحقائب الرقمية المدفوعة المؤمنة
-              بعد التحقق من الدفع.
+              كتب ومراجع بصيغة PDF للقراءة المباشرة داخل الموقع والتحميل المجاني، إلى جانب الحقائب
+              الرقمية المدفوعة المؤمنة بعد التحقق من الدفع.
             </p>
             <ul className="space-y-3 mb-6 flex-1">
               {freeResources.map((asset) => (
@@ -304,37 +309,6 @@ export function HomePage() {
               className="inline-flex items-center justify-center px-4 py-2.5 border border-[#123B5D] text-[#123B5D] text-sm font-bold rounded-lg hover:bg-[#123B5D] hover:text-white transition-colors"
             >
               تصفح المكتبة الرقمية
-            </Link>
-          </div>
-
-          {/* Training Area */}
-          <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col">
-            <div className="flex items-center gap-2.5 text-[#123B5D] mb-3">
-              <GraduationCap className="w-5 h-5 text-[#D9A441]" aria-hidden="true" />
-              <h2 className="text-lg font-extrabold">فضاء التكوين</h2>
-            </div>
-            <p className="text-sm text-slate-600 mb-5 leading-relaxed">
-              مسارات مكتوبة ومهيكلة لتهيئة الأساتذة الجدد والمترشحين للإدارة التربوية مع موارد
-              تطبيقية مرفقة.
-            </p>
-            <ul className="space-y-3 mb-6 flex-1">
-              {courses.slice(0, 2).map((course) => (
-                <li key={course.id} className="pb-3 border-b border-slate-100 last:border-0">
-                  <Link
-                    to={`/courses/${course.slug}`}
-                    className="text-sm font-bold text-[#123B5D] hover:text-[#2D8FCB] block"
-                  >
-                    {course.title}
-                  </Link>
-                  <span className="text-xs text-slate-500">{course.targetRole}</span>
-                </li>
-              ))}
-            </ul>
-            <Link
-              to="/courses"
-              className="inline-flex items-center justify-center px-4 py-2.5 border border-[#123B5D] text-[#123B5D] text-sm font-bold rounded-lg hover:bg-[#123B5D] hover:text-white transition-colors"
-            >
-              استعراض المسارات
             </Link>
           </div>
         </div>

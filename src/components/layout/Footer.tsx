@@ -47,6 +47,11 @@ export function Footer() {
             <h3 className="text-sm font-bold text-white mb-3">روابط المنصة</h3>
             <ul className="space-y-2 text-sm text-slate-300">
               <li>
+                <Link to="/exam-documents" className="hover:text-[#D9A441] transition-colors">
+                  بنك الفروض والاختبارات PDF
+                </Link>
+              </li>
+              <li>
                 <Link to="/track-order" className="hover:text-[#D9A441] transition-colors">
                   تتبع طلبك
                 </Link>

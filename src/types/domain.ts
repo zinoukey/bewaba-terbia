@@ -167,6 +167,27 @@ export interface DeliveryConfig {
   wilayas: WilayaDeliveryRule[];
 }
 
+export type AdSenseFormat = 'auto' | 'horizontal' | 'vertical' | 'rectangle';
+
+export interface AdSenseSlotConfig {
+  enabled: boolean;
+  slotId: string;
+  format: AdSenseFormat;
+  label?: string;
+}
+
+export interface AdSenseSidebarSlotConfig extends AdSenseSlotConfig {
+  position: 'left' | 'right';
+}
+
+export interface AdSenseConfig {
+  enabled: boolean;
+  clientId: string;
+  testMode: boolean;
+  bottomAd: AdSenseSlotConfig;
+  sidebarAd: AdSenseSidebarSlotConfig;
+}
+
 export interface SiteSettings {
   id: string;
   brandNameAr: string;
@@ -192,6 +213,7 @@ export interface SiteSettings {
     termsContent: string;
     faqItems: Array<{ question: string; answer: string }>;
   };
+  adsenseConfig?: AdSenseConfig;
   updatedAt: string;
 }
 
@@ -204,6 +226,8 @@ export interface AdminUser {
   createdAt: string;
 }
 
+export type DigitalAssetSourceType = 'local' | 'external_url' | 'google_drive';
+
 export interface DigitalAsset {
   id: string;
   productId?: string;
@@ -213,6 +237,12 @@ export interface DigitalAsset {
   subject: string;
   fileType: string;
   storagePath?: string;
+  sourceType?: DigitalAssetSourceType;
+  externalUrl?: string;
+  fileSizeBytes?: number;
+  pageCount?: number;
+  isPdf?: boolean;
+  googleDriveEmbedUrl?: string | null;
   accessPolicy: 'free' | 'paid_verified';
   active: boolean;
   downloadCount: number;
@@ -299,3 +329,89 @@ export interface CartItem {
   productId: string;
   quantity: number;
 }
+
+export type ExamEducationLevel = 'primary' | 'middle' | 'secondary';
+export type ExamTerm = 'first' | 'second' | 'third' | 'annual';
+export type ExamDocumentType = 'test' | 'examination' | 'official_exam' | 'practice_exam';
+export type ExamAttachmentRole = 'question_paper' | 'model_answer' | 'supplement';
+export type ExamPdfSourceType = 'local' | 'external_url' | 'google_drive';
+
+export const EXAM_EDUCATION_LEVEL_LABELS: Record<ExamEducationLevel, string> = {
+  primary: 'التعليم الابتدائي',
+  middle: 'التعليم المتوسط',
+  secondary: 'التعليم الثانوي',
+};
+
+export const EXAM_TERM_LABELS: Record<ExamTerm, string> = {
+  first: 'الفصل الأول',
+  second: 'الفصل الثاني',
+  third: 'الفصل الثالث',
+  annual: 'دورة رسمية / سنوي',
+};
+
+export const EXAM_DOCUMENT_TYPE_LABELS: Record<ExamDocumentType, string> = {
+  test: 'فرض محروس',
+  examination: 'اختبار فصلي',
+  official_exam: 'امتحان رسمي',
+  practice_exam: 'نموذج تدريبي',
+};
+
+export const EXAM_ATTACHMENT_ROLE_LABELS: Record<ExamAttachmentRole, string> = {
+  question_paper: 'موضوع الامتحان',
+  model_answer: 'التصحيح النموذجي',
+  supplement: 'ملحق إضافي',
+};
+
+export const EXAM_SUBJECTS = [
+  'الرياضيات',
+  'اللغة العربية',
+  'العلوم الفيزيائية',
+  'علوم الطبيعة والحياة',
+  'اللغة الفرنسية',
+  'اللغة الإنجليزية',
+  'التاريخ والجغرافيا',
+  'العلوم الإسلامية',
+  'الفلسفة',
+  'التربية المدنية',
+] as const;
+
+export const EXAM_ACADEMIC_YEARS = [
+  '2025/2026',
+  '2024/2025',
+  '2023/2024',
+  '2022/2023',
+] as const;
+
+export interface ExamPdfAttachment {
+  id: string;
+  title: string;
+  role: ExamAttachmentRole;
+  sourceType: ExamPdfSourceType;
+  storagePath?: string;
+  externalUrl?: string;
+  fileName: string;
+  fileSizeBytes?: number;
+  pageCount?: number;
+  isAvailable: boolean;
+}
+
+export interface ExamDocument {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  educationLevel: ExamEducationLevel;
+  gradeLabel: string;
+  subject: string;
+  academicYear: string;
+  term: ExamTerm;
+  examType: ExamDocumentType;
+  durationMinutes?: number;
+  publishedDate: string;
+  isPublished: boolean;
+  downloadCount: number;
+  attachments: ExamPdfAttachment[];
+  createdAt: string;
+  updatedAt: string;
+}
+

@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, Edit3, FolderPlus, Pencil, Power, Trash2, Upload } from 'lucide-react';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { BookOpen, Download, Edit3, FolderPlus, Link2, Pencil, Power, Trash2, Upload } from 'lucide-react';
+import { DigitalPdfReaderModal } from '../../components/library/DigitalPdfReaderModal';
 import { useAuth } from '../../context/AuthContext';
 import { useCatalog } from '../../context/CatalogContext';
+import {
+  buildDigitalAssetActionUrls,
+  isPdfDigitalAsset,
+  validateDigitalAssetExternalSource,
+} from '../../lib/digital-library';
+import { formatFileSizeAr } from '../../lib/exam-documents';
 import { isValidSlug } from '../../lib/validation';
 import {
   deleteAdminDigitalAsset,
@@ -22,9 +31,12 @@ import {
   TARGET_ROLES,
   type Category,
   type DigitalAsset,
+  type DigitalAssetSourceType,
   type Product,
   type Promotion,
 } from '../../types/domain';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export function AdminCategoriesPage() {
   const { refreshCatalog } = useCatalog();
@@ -248,6 +260,22 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+async function detectPdfPageCount(file: File): Promise<number | undefined> {
+  if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+    return undefined;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const task = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
+    const pdf = await task.promise;
+    const count = pdf.numPages;
+    void pdf.cleanup();
+    return count;
+  } catch {
+    return undefined;
+  }
+}
+
 export function AdminDigitalAssetsPage() {
   const { getIdToken } = useAuth();
   const { products: catalogProducts, refreshCatalog } = useCatalog();
@@ -261,6 +289,10 @@ export function AdminDigitalAssetsPage() {
   const [targetRole, setTargetRole] = useState<string>(TARGET_ROLES[0]);
   const [subject, setSubject] = useState('التشريع المدرسي');
   const [fileType, setFileType] = useState('PDF');
+  const [sourceType, setSourceType] = useState<DigitalAssetSourceType>('local');
+  const [externalUrl, setExternalUrl] = useState('');
+  const [pageCount, setPageCount] = useState<string>('');
+  const [fileSizeBytes, setFileSizeBytes] = useState<number | undefined>(undefined);
   const [accessPolicy, setAccessPolicy] = useState<'free' | 'paid_verified'>('free');
   const [active, setActive] = useState(true);
   const [productId, setProductId] = useState('');
@@ -269,6 +301,12 @@ export function AdminDigitalAssetsPage() {
   const [textContent, setTextContent] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    asset: DigitalAsset;
+    inlineUrl: string;
+    downloadUrl: string;
+    token: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     const token = await getIdToken();
@@ -304,6 +342,10 @@ export function AdminDigitalAssetsPage() {
     setTargetRole(TARGET_ROLES[0]);
     setSubject('التشريع المدرسي');
     setFileType('PDF');
+    setSourceType('local');
+    setExternalUrl('');
+    setPageCount('');
+    setFileSizeBytes(undefined);
     setAccessPolicy('free');
     setActive(true);
     setProductId('');
@@ -321,14 +363,28 @@ export function AdminDigitalAssetsPage() {
       if (!token) throw new Error('يرجى تسجيل الدخول بحساب المسؤول.');
 
       let storagePath = fileName.trim();
+      let detectedSizeBytes = fileSizeBytes;
+      let resolvedFileType = fileType.trim() || 'PDF';
 
-      if (selectedFile) {
+      if (sourceType !== 'local') {
+        const sourceCheck = validateDigitalAssetExternalSource(sourceType, externalUrl);
+        if (sourceCheck.valid === false) {
+          throw new Error(sourceCheck.error);
+        }
+        storagePath =
+          sourceType === 'google_drive' && sourceCheck.driveFileId
+            ? `gdrive-${sourceCheck.driveFileId}.pdf`
+            : storagePath || 'external-book.pdf';
+        resolvedFileType = 'PDF';
+      } else if (selectedFile) {
         const contentBase64 = await fileToBase64(selectedFile);
         const uploadData = await uploadAdminDigitalAssetFile(token, {
           fileName: storagePath || selectedFile.name,
           contentBase64,
         });
         storagePath = uploadData.storagePath;
+        detectedSizeBytes = uploadData.sizeBytes ?? selectedFile.size;
+        if (uploadData.fileType) resolvedFileType = uploadData.fileType;
       } else if (textContent.trim()) {
         const targetTxtName = storagePath || `asset-${Date.now()}.txt`;
         const uploadData = await uploadAdminDigitalAssetFile(token, {
@@ -336,14 +392,16 @@ export function AdminDigitalAssetsPage() {
           textContent,
         });
         storagePath = uploadData.storagePath;
+        detectedSizeBytes = uploadData.sizeBytes;
       } else if (!editingId && !storagePath) {
-        throw new Error('يرجى رفع ملف رقمي أو كتابة محتوى نصي أو تحديد اسم ملف مخزن.');
+        throw new Error('يرجى رفع ملف كتاب PDF أو إدخال رابط Google Drive / PDF أو محتوى نصي.');
       }
 
       const id = editingId || `asset-${Date.now().toString(36)}`;
       const existingAsset = editingId ? assets.find((a) => a.id === editingId) : undefined;
       const existingCreatedAt = fsCreatedAtById[id];
       const isNewInFirestore = !existingCreatedAt;
+      const parsedPages = Number(pageCount);
 
       const assetRecord: DigitalAsset = {
         id,
@@ -351,8 +409,15 @@ export function AdminDigitalAssetsPage() {
         description: description.trim(),
         targetRole,
         subject: subject.trim(),
-        fileType: fileType.trim() || 'وثيقة رقمية',
-        storagePath: storagePath || existingAsset?.storagePath || `${id}.txt`,
+        fileType: resolvedFileType,
+        storagePath: storagePath || existingAsset?.storagePath || `${id}.pdf`,
+        sourceType,
+        externalUrl: sourceType !== 'local' ? externalUrl.trim() : undefined,
+        fileSizeBytes: detectedSizeBytes ?? existingAsset?.fileSizeBytes,
+        pageCount:
+          Number.isFinite(parsedPages) && parsedPages > 0
+            ? Math.round(parsedPages)
+            : existingAsset?.pageCount,
         accessPolicy,
         productId: productId.trim() || undefined,
         active,
@@ -372,13 +437,13 @@ export function AdminDigitalAssetsPage() {
       setStatus({
         type: 'ok',
         text: editingId
-          ? 'تم تحديث بيانات الأصل الرقمي والملف المحمي بنجاح.'
-          : 'تم حفظ الأصل الرقمي وتخزين الملف بأمان خارج المسار العام.',
+          ? 'تم تحديث بيانات الكتاب الرقمي بنجاح وأصبح متاحاً للقراءة والتحميل.'
+          : 'تمت إضافة الكتاب الرقمي وحفظه بأمان وتفعيله في المكتبة الرقمية.',
       });
     } catch (err) {
       setStatus({
         type: 'err',
-        text: err instanceof Error ? err.message : 'تعذر حفظ الأصل الرقمي.',
+        text: err instanceof Error ? err.message : 'تعذر حفظ الكتاب الرقمي.',
       });
     } finally {
       setSaving(false);
@@ -404,6 +469,26 @@ export function AdminDigitalAssetsPage() {
     }
   };
 
+  const handleAdminPreview = async (asset: AdminDigitalAssetItem) => {
+    setStatus(null);
+    try {
+      const token = await getIdToken();
+      if (!token) return;
+      const urls = buildDigitalAssetActionUrls(asset.id);
+      setPreviewState({
+        asset,
+        inlineUrl: urls.inlineUrl,
+        downloadUrl: urls.downloadUrl,
+        token,
+      });
+    } catch (err) {
+      setStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر فتح المعاينة.',
+      });
+    }
+  };
+
   const handleAdminDownload = async (asset: AdminDigitalAssetItem) => {
     setStatus(null);
     try {
@@ -413,7 +498,7 @@ export function AdminDigitalAssetsPage() {
         `/api/digital-assets/${encodeURIComponent(asset.id)}/download`,
         {
           bearerToken: token,
-          fallbackFileName: asset.storagePath || `${asset.id}.txt`,
+          fallbackFileName: asset.storagePath || `${asset.id}.pdf`,
         },
       );
     } catch (err) {
@@ -434,11 +519,11 @@ export function AdminDigitalAssetsPage() {
       if (editingId === asset.id) resetForm();
       await load();
       await refreshCatalog();
-      setStatus({ type: 'ok', text: `تم حذف الأصل الرقمي "${asset.title}".` });
+      setStatus({ type: 'ok', text: `تم حذف الكتاب الرقمي "${asset.title}".` });
     } catch (err) {
       setStatus({
         type: 'err',
-        text: err instanceof Error ? err.message : 'تعذر حذف الأصل الرقمي.',
+        text: err instanceof Error ? err.message : 'تعذر حذف الكتاب الرقمي.',
       });
     }
   };
@@ -449,9 +534,12 @@ export function AdminDigitalAssetsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#123B5D]">إدارة الأصول والملفات الرقمية</h1>
+          <h1 className="text-2xl font-extrabold text-[#123B5D]">
+            إدارة المكتبة الرقمية وكتب PDF
+          </h1>
           <p className="text-xs text-slate-500 mt-1">
-            تُخزن الملفات في مجلد خاص على الخادم محظور الوصول إليه مباشرة، وتُسلّم حصراً بعد التحقق من الاستحقاق.
+            أضف كتباً وملفات PDF للقراءة المباشرة داخل الموقع والتحميل المجاني أو المحمي بعد تأكيد
+            الطلب (حد الرفع حتى 25 م.ب).
           </p>
         </div>
         {editingId && (
@@ -460,7 +548,7 @@ export function AdminDigitalAssetsPage() {
             onClick={resetForm}
             className="px-3.5 py-2 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
-            إلغاء التعديل وإضافة جديد
+            إلغاء التعديل وإضافة كتاب جديد
           </button>
         )}
       </div>
@@ -480,7 +568,7 @@ export function AdminDigitalAssetsPage() {
       <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <h2 className="text-base font-extrabold text-[#123B5D]">
-            {editingId ? `تعديل الأصل الرقمي (${editingId})` : 'إضافة أصل رقمي جديد'}
+            {editingId ? `تعديل الكتاب الرقمي (${editingId})` : 'إضافة كتاب أو ملف PDF للمكتبة الرقمية'}
           </h2>
           <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
             <input
@@ -489,20 +577,21 @@ export function AdminDigitalAssetsPage() {
               onChange={(e) => setActive(e.target.checked)}
               className="rounded border-slate-300"
             />
-            مفعل في المكتبة والتحميل
+            مفعل في المكتبة للقراءة والتحميل
           </label>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
             <label htmlFor="asset-title" className="block text-xs font-bold mb-1">
-              عنوان الملف
+              عنوان الكتاب أو المرجع
             </label>
             <input
               id="asset-title"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              placeholder="مثال: الدليل الشامل في التشريع المدرسي 2026"
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
             />
           </div>
@@ -516,7 +605,7 @@ export function AdminDigitalAssetsPage() {
               onChange={(e) => setAccessPolicy(e.target.value as 'free' | 'paid_verified')}
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
             >
-              <option value="free">مجاني مفتوح</option>
+              <option value="free">مجاني مفتوح (قراءة وتحميل مباشر)</option>
               <option value="paid_verified">مدفوع (يتطلب تحقق الطلب وتأكيد الدفع)</option>
             </select>
           </div>
@@ -539,7 +628,7 @@ export function AdminDigitalAssetsPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div>
             <label htmlFor="asset-subject" className="block text-xs font-bold mb-1">
               المادة / المحور
@@ -553,7 +642,7 @@ export function AdminDigitalAssetsPage() {
           </div>
           <div>
             <label htmlFor="asset-filetype" className="block text-xs font-bold mb-1">
-              نوع الصيغة الظاهر
+              صيغة الملف
             </label>
             <select
               id="asset-filetype"
@@ -561,13 +650,26 @@ export function AdminDigitalAssetsPage() {
               onChange={(e) => setFileType(e.target.value)}
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
             >
-              <option value="PDF">PDF</option>
+              <option value="PDF">PDF (مقروء داخل الموقع)</option>
               <option value="DOCX">DOCX</option>
               <option value="ZIP">حزمة ملفات (ZIP)</option>
               <option value="EPUB">EPUB</option>
               <option value="TXT">نصي (TXT)</option>
-              <option value="وثيقة رقمية">وثيقة رقمية</option>
             </select>
+          </div>
+          <div>
+            <label htmlFor="asset-pages" className="block text-xs font-bold mb-1">
+              عدد الصفحات (يُحسب تلقائياً لـ PDF)
+            </label>
+            <input
+              id="asset-pages"
+              type="number"
+              min={1}
+              value={pageCount}
+              onChange={(e) => setPageCount(e.target.value)}
+              placeholder="تلقائي عند رفع PDF"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm tabular-nums"
+            />
           </div>
           <div>
             <label htmlFor="asset-product" className="block text-xs font-bold mb-1">
@@ -589,91 +691,175 @@ export function AdminDigitalAssetsPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="asset-file-upload" className="block text-xs font-bold mb-1">
-              رفع ملف حقيقي إلى التخزين المحمي (PDF, DOCX, ZIP, EPUB, TXT — حد 15MB)
-            </label>
-            <label className="flex items-center justify-between gap-2 border border-dashed border-slate-300 rounded-lg px-3 py-2 text-xs bg-slate-50 cursor-pointer hover:border-[#123B5D]">
-              <span className="inline-flex items-center gap-2 text-slate-700 truncate">
-                <Upload className="w-4 h-4 text-[#123B5D] shrink-0" />
-                {selectedFile
-                  ? `${selectedFile.name} (${Math.max(1, Math.round(selectedFile.size / 1024))} KB)`
-                  : 'اختر ملفاً لرفعه إلى مجلد التخزين المحمي...'}
-              </span>
+        {/* Source Type Switcher */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-[#123B5D]">مصدر ملف الكتاب:</span>
+            <button
+              type="button"
+              onClick={() => setSourceType('local')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                sourceType === 'local'
+                  ? 'bg-[#123B5D] text-white'
+                  : 'bg-white border border-slate-300 text-slate-700'
+              }`}
+            >
+              رفع ملف PDF من الجهاز
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSourceType('google_drive');
+                setFileType('PDF');
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                sourceType === 'google_drive'
+                  ? 'bg-[#123B5D] text-white'
+                  : 'bg-white border border-slate-300 text-slate-700'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+              رابط Google Drive
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSourceType('external_url');
+                setFileType('PDF');
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                sourceType === 'external_url'
+                  ? 'bg-[#123B5D] text-white'
+                  : 'bg-white border border-slate-300 text-slate-700'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+              رابط PDF مباشر (HTTPS)
+            </button>
+          </div>
+
+          {sourceType === 'local' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="asset-file-upload" className="block text-xs font-bold mb-1">
+                  رفع ملف كتاب PDF إلى التخزين المحمي (حتى 25 م.ب)
+                </label>
+                <label className="flex items-center justify-between gap-2 border border-dashed border-slate-300 rounded-lg px-3 py-2 text-xs bg-white cursor-pointer hover:border-[#123B5D]">
+                  <span className="inline-flex items-center gap-2 text-slate-700 truncate">
+                    <Upload className="w-4 h-4 text-[#123B5D] shrink-0" />
+                    {selectedFile
+                      ? `${selectedFile.name} (${formatFileSizeAr(selectedFile.size)})`
+                      : 'اختر ملف كتاب PDF لرفعه إلى الخادم...'}
+                  </span>
+                  <input
+                    id="asset-file-upload"
+                    type="file"
+                    accept=".pdf,application/pdf,.txt,.md,.doc,.docx,.epub,.zip,.csv"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      setSelectedFile(file);
+                      if (file) {
+                        setFileName(file.name);
+                        setFileSizeBytes(file.size);
+                        const ext = file.name.split('.').pop()?.toUpperCase();
+                        if (ext) setFileType(ext);
+                        if (!title.trim()) {
+                          setTitle(file.name.replace(/\.[^.]+$/, ''));
+                        }
+                        const detectedPages = await detectPdfPageCount(file);
+                        if (detectedPages) {
+                          setPageCount(String(detectedPages));
+                        }
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+              <div>
+                <label htmlFor="asset-filename" className="block text-xs font-bold mb-1">
+                  اسم الملف على الخادم
+                </label>
+                <input
+                  id="asset-filename"
+                  dir="ltr"
+                  value={fileName}
+                  onChange={(e) => setFileName(e.target.value)}
+                  placeholder="education-guide-2026.pdf"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-left font-mono bg-white"
+                />
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="asset-external-url" className="block text-xs font-bold mb-1">
+                {sourceType === 'google_drive'
+                  ? 'رابط مشاركة الملف في Google Drive'
+                  : 'رابط ملف PDF المباشر (HTTPS)'}
+              </label>
               <input
-                id="asset-file-upload"
-                type="file"
-                accept=".pdf,.txt,.md,.doc,.docx,.epub,.zip,.csv"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setSelectedFile(file);
-                  if (file) {
-                    setFileName(file.name);
-                    const ext = file.name.split('.').pop()?.toUpperCase();
-                    if (ext) setFileType(ext);
-                  }
-                }}
-                className="sr-only"
+                id="asset-external-url"
+                type="url"
+                dir="ltr"
+                required
+                value={externalUrl}
+                onChange={(e) => setExternalUrl(e.target.value)}
+                placeholder={
+                  sourceType === 'google_drive'
+                    ? 'https://drive.google.com/file/d/FILE_ID/view?usp=sharing'
+                    : 'https://example.com/books/guide.pdf'
+                }
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-left font-mono bg-white"
               />
-            </label>
-          </div>
-          <div>
-            <label htmlFor="asset-filename" className="block text-xs font-bold mb-1">
-              اسم الملف المحفوظ على الخادم
-            </label>
-            <input
-              id="asset-filename"
-              dir="ltr"
-              value={fileName}
-              onChange={(e) => setFileName(e.target.value)}
-              placeholder="guide-2026.pdf"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-left font-mono"
-            />
-          </div>
+            </div>
+          )}
         </div>
 
         <div>
           <label htmlFor="asset-desc" className="block text-xs font-bold mb-1">
-            وصف مختصر
+            وصف الكتاب أو المرجع
           </label>
           <input
             id="asset-desc"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            placeholder="نبذة موجزة عن محتوى الكتاب والمحاور المشمولة..."
             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
         </div>
 
-        <div>
-          <label htmlFor="asset-text-content" className="block text-xs font-bold mb-1">
-            أو كتابة محتوى نصي مباشر (يُنشئ ملف TXT/MD على الخادم إذا لم يُرفع ملف)
-          </label>
-          <textarea
-            id="asset-text-content"
-            rows={3}
-            value={textContent}
-            onChange={(e) => setTextContent(e.target.value)}
-            placeholder="محتوى الملخص أو الدليل الرقمي..."
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-          />
-        </div>
+        {sourceType === 'local' && (
+          <div>
+            <label htmlFor="asset-text-content" className="block text-xs font-bold mb-1">
+              أو كتابة محتوى نصي مباشر (يُنشئ ملف TXT/MD على الخادم إذا لم يُرفع ملف PDF)
+            </label>
+            <textarea
+              id="asset-text-content"
+              rows={2}
+              value={textContent}
+              onChange={(e) => setTextContent(e.target.value)}
+              placeholder="محتوى الملخص أو الدليل الرقمي..."
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+          </div>
+        )}
 
         <button
           type="submit"
           disabled={saving}
           className="px-5 py-2.5 bg-[#123B5D] text-white text-xs font-bold rounded-lg hover:bg-[#0B2740] disabled:opacity-60"
         >
-          {saving ? 'جاري الرفع والحفظ...' : editingId ? 'حفظ التعديلات' : 'حفظ الأصل الرقمي'}
+          {saving ? 'جاري الرفع والحفظ...' : editingId ? 'حفظ التعديلات' : 'إضافة الكتاب للمكتبة'}
         </button>
       </form>
 
       <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
         {assets.length === 0 ? (
-          <p className="p-6 text-center text-sm text-slate-500">لا توجد أصول رقمية مسجلة حالياً.</p>
+          <p className="p-6 text-center text-sm text-slate-500">لا توجد كتب رقمية مسجلة حالياً.</p>
         ) : (
           assets.map((a) => {
             const linkedProd = a.productId ? products.find((p) => p.id === a.productId) : undefined;
+            const pdfBook = isPdfDigitalAsset(a);
             return (
               <div key={a.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-sm">
                 <div className="space-y-1">
@@ -707,8 +893,12 @@ export function AdminDigitalAssetsPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 font-mono" dir="ltr">
-                    {a.id} · {a.fileType} · {a.storagePath || '—'} · التنزيلات: {a.downloadCount ?? 0}
+                  <p className="text-xs text-slate-500">
+                    {pdfBook ? 'PDF' : a.fileType}
+                    {a.fileSizeBytes ? ` · ${formatFileSizeAr(a.fileSizeBytes)}` : ''}
+                    {a.pageCount ? ` · ${a.pageCount} صفحات` : ''}
+                    {` · التنزيلات: ${a.downloadCount ?? 0}`}
+                    {` · ${a.storagePath || a.externalUrl || a.id}`}
                   </p>
                   {linkedProd && (
                     <p className="text-xs text-[#2D8FCB]">
@@ -717,7 +907,16 @@ export function AdminDigitalAssetsPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleAdminPreview(a)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#123B5D] text-white rounded-lg text-xs font-bold hover:bg-[#0B2740]"
+                    aria-label={`قراءة ومعاينة ${a.title}`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                    قراءة / معاينة
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleAdminDownload(a)}
@@ -725,7 +924,7 @@ export function AdminDigitalAssetsPage() {
                     aria-label={`تحميل تجريبي لـ ${a.title}`}
                   >
                     <Download className="w-3.5 h-3.5" />
-                    اختبار التحميل
+                    تحميل
                   </button>
                   <button
                     type="button"
@@ -736,6 +935,10 @@ export function AdminDigitalAssetsPage() {
                       setTargetRole(a.targetRole || TARGET_ROLES[0]);
                       setSubject(a.subject ?? '');
                       setFileType(a.fileType || 'PDF');
+                      setSourceType(a.sourceType ?? 'local');
+                      setExternalUrl(a.externalUrl ?? '');
+                      setPageCount(a.pageCount ? String(a.pageCount) : '');
+                      setFileSizeBytes(a.fileSizeBytes);
                       setAccessPolicy(a.accessPolicy);
                       setActive(a.active);
                       setProductId(a.productId ?? '');
@@ -770,6 +973,19 @@ export function AdminDigitalAssetsPage() {
           })
         )}
       </div>
+
+      {previewState && (
+        <DigitalPdfReaderModal
+          asset={previewState.asset}
+          inlineUrl={previewState.inlineUrl}
+          downloadUrl={previewState.downloadUrl}
+          bearerToken={previewState.token}
+          onClose={() => setPreviewState(null)}
+          onDownloaded={() => {
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }

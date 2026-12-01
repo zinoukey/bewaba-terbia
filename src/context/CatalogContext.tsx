@@ -7,6 +7,7 @@ import type {
   Course,
   DigitalAsset,
   Exam,
+  ExamDocument,
   Lesson,
   Product,
   Promotion,
@@ -22,6 +23,7 @@ export interface PublicCatalogState {
   siteSettings: SiteSettings;
   digitalLibrary: DigitalAsset[];
   exams: Exam[];
+  examDocuments: ExamDocument[];
   questions: Question[];
   courses: Course[];
   lessons: Lesson[];
@@ -45,6 +47,7 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
     siteSettings: SEED_SITE_SETTINGS,
     digitalLibrary: [],
     exams: [],
+    examDocuments: [],
     questions: [],
     courses: [],
     lessons: [],
@@ -61,7 +64,10 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
         throw new Error('فشل تحميل بيانات الكتالوج.');
       }
       const data = (await res.json()) as PublicCatalogState;
-      setState(data);
+      setState({
+        ...data,
+        examDocuments: Array.isArray(data.examDocuments) ? data.examDocuments : [],
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر الاتصال بالخادم.');
     } finally {

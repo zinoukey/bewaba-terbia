@@ -11,6 +11,7 @@ import {
   SEED_COURSES,
   SEED_DIGITAL_ASSETS,
   SEED_EXAMS,
+  SEED_EXAM_DOCUMENTS,
   SEED_LESSONS,
   SEED_PRODUCTS,
   SEED_PROMOTIONS,
@@ -19,7 +20,19 @@ import {
   SEED_SITE_SETTINGS,
 } from './src/data/seed-catalog.ts';
 import { verifyDigitalAssetEntitlement } from './src/lib/entitlement.ts';
-import { normalizeAdminPermissions } from './src/lib/admin-tools.ts';
+import { canAccessAdminSection, normalizeAdminPermissions } from './src/lib/admin-tools.ts';
+import {
+  isPdfDigitalAsset,
+  sanitizeDigitalAssetDownloadName,
+  upgradeLegacySeedAsset,
+  validateDigitalAssetExternalSource,
+} from './src/lib/digital-library.ts';
+import {
+  extractGoogleDriveFileId,
+  isSafeExternalHttpUrl,
+  sanitizeDownloadFileName,
+  validateExamDocumentInput,
+} from './src/lib/exam-documents.ts';
 import { calculateTrustedOrderTotals, computeAvailability } from './src/lib/pricing.ts';
 import {
   isValidDocumentId,
@@ -34,6 +47,7 @@ import type {
   Course,
   DigitalAsset,
   Exam,
+  ExamDocument,
   Lesson,
   Order,
   OrderStatus,
@@ -50,14 +64,18 @@ dotenv.config();
 const ROOT_DIR = process.cwd();
 const STORAGE_DIR = path.join(ROOT_DIR, 'storage');
 const ASSETS_DIR = path.join(STORAGE_DIR, 'digital-assets');
+const EXAM_PDFS_DIR = path.join(STORAGE_DIR, 'exam-pdfs');
 const LEDGER_PATH = path.join(STORAGE_DIR, 'server-ledger.json');
 const QUESTION_KEYS_PATH = path.join(STORAGE_DIR, 'question-keys.json');
 const ASSETS_META_PATH = path.join(STORAGE_DIR, 'digital-assets-meta.json');
+const EXAM_DOCS_META_PATH = path.join(STORAGE_DIR, 'exam-documents-meta.json');
 
 const ALLOWED_ASSET_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.doc', '.docx', '.epub', '.zip', '.csv']);
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_PDF_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 fs.mkdirSync(ASSETS_DIR, { recursive: true });
+fs.mkdirSync(EXAM_PDFS_DIR, { recursive: true });
 
 const firebaseConfig = JSON.parse(
   fs.readFileSync(path.join(ROOT_DIR, 'firebase-applet-config.json'), 'utf8'),
@@ -174,6 +192,135 @@ function saveAssetRegistry(registry: AssetRegistry): void {
   const tmpPath = `${ASSETS_META_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(registry, null, 2), 'utf8');
   fs.renameSync(tmpPath, ASSETS_META_PATH);
+}
+
+interface ExamDocRegistry {
+  documents: Record<string, ExamDocument>;
+  deletedIds: Record<string, boolean>;
+}
+
+function loadExamDocRegistry(): ExamDocRegistry {
+  try {
+    if (fs.existsSync(EXAM_DOCS_META_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(EXAM_DOCS_META_PATH, 'utf8')) as Partial<ExamDocRegistry>;
+      return {
+        documents: parsed.documents ?? {},
+        deletedIds: parsed.deletedIds ?? {},
+      };
+    }
+  } catch (err) {
+    console.error('Failed to read exam documents registry:', err);
+  }
+  return { documents: {}, deletedIds: {} };
+}
+
+function saveExamDocRegistry(registry: ExamDocRegistry): void {
+  const tmpPath = `${EXAM_DOCS_META_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(registry, null, 2), 'utf8');
+  fs.renameSync(tmpPath, EXAM_DOCS_META_PATH);
+}
+
+function resolveConfinedExamPdfPath(storagePath?: string): string | null {
+  if (!storagePath) return null;
+  const safeName = path.basename(storagePath.trim());
+  if (!safeName || !safeName.toLowerCase().endsWith('.pdf')) return null;
+  const resolved = path.resolve(EXAM_PDFS_DIR, safeName);
+  if (!resolved.startsWith(EXAM_PDFS_DIR + path.sep)) return null;
+  return resolved;
+}
+
+function hydrateExamDocumentForClient(doc: ExamDocument, ledger: ServerLedger): ExamDocument {
+  const attachments = (doc.attachments ?? []).map((att) => {
+    if (att.sourceType === 'local') {
+      const resolved = resolveConfinedExamPdfPath(att.storagePath);
+      const exists = Boolean(resolved && fs.existsSync(resolved));
+      let sizeBytes = att.fileSizeBytes;
+      if (exists && resolved && (!sizeBytes || sizeBytes <= 0)) {
+        try {
+          sizeBytes = fs.statSync(resolved).size;
+        } catch {
+          // ignore stat fallback failure
+        }
+      }
+      return {
+        ...att,
+        fileSizeBytes: sizeBytes,
+        isAvailable: att.isAvailable !== false && exists,
+      };
+    }
+    return att;
+  });
+
+  return {
+    ...doc,
+    downloadCount: (doc.downloadCount ?? 0) + (ledger.downloadCounts[`examdoc:${doc.id}`] ?? 0),
+    attachments,
+  };
+}
+
+function resolveConfinedDigitalAssetPath(storagePath?: string): string | null {
+  if (!storagePath) return null;
+  const safeName = path.basename(storagePath.trim());
+  if (!safeName) return null;
+  const resolved = path.resolve(ASSETS_DIR, safeName);
+  if (!resolved.startsWith(ASSETS_DIR + path.sep)) return null;
+  return resolved;
+}
+
+function hydrateDigitalAssetForClient(
+  rawAsset: DigitalAsset,
+  ledger: ServerLedger,
+  includePrivateFields: boolean,
+): DigitalAsset & { fileExists?: boolean } {
+  const asset = upgradeLegacySeedAsset(rawAsset);
+  const sourceType = asset.sourceType ?? 'local';
+  const resolved = sourceType === 'local' ? resolveConfinedDigitalAssetPath(asset.storagePath) : null;
+  const fileExists =
+    sourceType === 'local'
+      ? Boolean(resolved && fs.existsSync(resolved))
+      : Boolean(asset.externalUrl);
+
+  let fileSizeBytes = asset.fileSizeBytes;
+  if (sourceType === 'local' && fileExists && resolved && (!fileSizeBytes || fileSizeBytes <= 0)) {
+    try {
+      fileSizeBytes = fs.statSync(resolved).size;
+    } catch {
+      // ignore stat failure
+    }
+  }
+
+  let googleDriveEmbedUrl: string | null = null;
+  if (
+    sourceType === 'google_drive' &&
+    asset.externalUrl &&
+    (includePrivateFields || asset.accessPolicy === 'free')
+  ) {
+    const driveId = extractGoogleDriveFileId(asset.externalUrl);
+    if (driveId) {
+      googleDriveEmbedUrl = `https://drive.google.com/file/d/${driveId}/preview`;
+    }
+  }
+
+  const hydrated: DigitalAsset & { fileExists?: boolean } = {
+    ...asset,
+    sourceType,
+    fileSizeBytes,
+    isPdf: isPdfDigitalAsset(asset),
+    googleDriveEmbedUrl,
+    downloadCount: (asset.downloadCount ?? 0) + (ledger.downloadCounts[asset.id] ?? 0),
+  };
+
+  if (includePrivateFields) {
+    hydrated.fileExists = fileExists;
+  } else {
+    hydrated.storagePath = undefined;
+    if (asset.accessPolicy !== 'free') {
+      hydrated.externalUrl = undefined;
+      hydrated.googleDriveEmbedUrl = null;
+    }
+  }
+
+  return hydrated;
 }
 
 function signOrderToken(orderReference: string): string {
@@ -386,6 +533,7 @@ async function fetchPublicCatalogSnapshot() {
   let siteSettings: SiteSettings = SEED_SITE_SETTINGS;
   let freeAssets: DigitalAsset[] = [];
   let exams: Exam[] = [];
+  let fsExamDocs: ExamDocument[] = [];
   let questions: Question[] = [];
   let courses: Course[] = [];
   let lessons: Lesson[] = [];
@@ -400,6 +548,7 @@ async function fetchPublicCatalogSnapshot() {
       fsPromotions,
       fsFreeAssets,
       fsExams,
+      fsExamDocuments,
       fsQuestions,
       fsCourses,
       fsLessons,
@@ -411,6 +560,7 @@ async function fetchPublicCatalogSnapshot() {
       runFirestoreQuery<Promotion>('promotions', 'active', true).catch(() => []),
       runFirestoreQuery<DigitalAsset>('digitalAssets', 'accessPolicy', 'free').catch(() => []),
       runFirestoreQuery<Exam>('exams', 'isPublished', true).catch(() => []),
+      runFirestoreQuery<ExamDocument>('examDocuments', 'isPublished', true).catch(() => []),
       runFirestoreQuery<Question>('questions', 'isPublished', true).catch(() => []),
       runFirestoreQuery<Course>('courses', 'publicationStatus', 'published').catch(() => []),
       runFirestoreQuery<Lesson>('lessons', 'isPublished', true).catch(() => []),
@@ -430,6 +580,7 @@ async function fetchPublicCatalogSnapshot() {
     promotions = fsPromotions.length > 0 ? fsPromotions : SEED_PROMOTIONS;
     freeAssets = fsFreeAssets.length > 0 ? fsFreeAssets.filter((a) => a.active) : SEED_DIGITAL_ASSETS.filter((a) => a.accessPolicy === 'free');
     exams = fsExams.length > 0 ? fsExams : SEED_EXAMS;
+    fsExamDocs = fsExamDocuments;
     questions = fsQuestions.length > 0 ? fsQuestions : SEED_QUESTIONS;
     courses = fsCourses.length > 0 ? fsCourses : SEED_COURSES;
     lessons = fsLessons.length > 0 ? fsLessons : SEED_LESSONS;
@@ -440,6 +591,7 @@ async function fetchPublicCatalogSnapshot() {
     promotions = SEED_PROMOTIONS;
     freeAssets = SEED_DIGITAL_ASSETS.filter((a) => a.accessPolicy === 'free');
     exams = SEED_EXAMS;
+    fsExamDocs = [];
     questions = SEED_QUESTIONS;
     courses = SEED_COURSES;
     lessons = SEED_LESSONS;
@@ -467,10 +619,10 @@ async function fetchPublicCatalogSnapshot() {
       assetMap.set(a.id, a);
     }
   }
-  // If Firestore is seeded, still retain paid seed assets unless explicitly replaced or deleted
+  // Retain seed assets (including newly added free handbooks and paid seed packs) unless explicitly deleted
   if (isFirestoreSeeded) {
     for (const a of SEED_DIGITAL_ASSETS) {
-      if (a.accessPolicy === 'paid_verified' && !registry.deletedIds[a.id] && !assetMap.has(a.id)) {
+      if (!registry.deletedIds[a.id] && !assetMap.has(a.id)) {
         assetMap.set(a.id, a);
       }
     }
@@ -497,7 +649,9 @@ async function fetchPublicCatalogSnapshot() {
           description: p.shortDescription,
           targetRole: p.targetRole,
           subject: p.examType,
-          fileType: p.format === 'bundle' ? 'ملحق رقمي مع الكتاب' : 'كتاب / حقيبة رقمية',
+          fileType: 'PDF',
+          sourceType: 'local',
+          isPdf: true,
           accessPolicy: 'paid_verified',
           active: true,
           downloadCount: 0,
@@ -509,11 +663,25 @@ async function fetchPublicCatalogSnapshot() {
 
   const digitalLibrary: DigitalAsset[] = Array.from(assetMap.values())
     .filter((a) => a.active)
-    .map((a) => ({
-      ...a,
-      storagePath: undefined,
-      downloadCount: (a.downloadCount ?? 0) + (ledger.downloadCounts[a.id] ?? 0),
-    }));
+    .map((a) => hydrateDigitalAssetForClient(a, ledger, false));
+
+  const examDocRegistry = loadExamDocRegistry();
+  const examDocMap = new Map<string, ExamDocument>();
+  const examSeedSource = fsExamDocs.length > 0 ? fsExamDocs : SEED_EXAM_DOCUMENTS;
+  for (const docItem of examSeedSource) {
+    if (!examDocRegistry.deletedIds[docItem.id]) {
+      examDocMap.set(docItem.id, docItem);
+    }
+  }
+  for (const docItem of Object.values(examDocRegistry.documents)) {
+    if (!examDocRegistry.deletedIds[docItem.id]) {
+      examDocMap.set(docItem.id, docItem);
+    }
+  }
+  const examDocuments: ExamDocument[] = Array.from(examDocMap.values())
+    .filter((d) => d.isPublished)
+    .map((d) => hydrateExamDocumentForClient(d, ledger))
+    .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
 
   return {
     isFirestoreSeeded,
@@ -523,6 +691,7 @@ async function fetchPublicCatalogSnapshot() {
     siteSettings,
     digitalLibrary,
     exams,
+    examDocuments,
     questions,
     courses,
     lessons: lessons.sort((a, b) => a.displayOrder - b.displayOrder),
@@ -534,11 +703,14 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Use higher JSON limit only for admin digital file upload endpoint
+  // Use higher JSON limit only for admin digital & exam PDF file upload endpoints
   const defaultJson = express.json({ limit: '2mb' });
-  const uploadJson = express.json({ limit: '20mb' });
+  const uploadJson = express.json({ limit: '26mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/admin/digital-assets/upload') {
+    if (
+      req.path === '/api/admin/digital-assets/upload' ||
+      req.path === '/api/admin/exam-documents/upload'
+    ) {
       uploadJson(req, res, next);
       return;
     }
@@ -809,10 +981,14 @@ async function startServer() {
     if (!assetMeta && !registry.deletedIds[assetId]) {
       assetMeta = SEED_DIGITAL_ASSETS.find((a) => a.id === assetId);
     }
+    if (assetMeta) {
+      assetMeta = upgradeLegacySeedAsset(assetMeta);
+    }
 
     const orderRef = String(req.query.orderRef ?? '').trim().toUpperCase();
     const phone = normalizeAlgerianPhone(String(req.query.phone ?? ''));
     const token = String(req.query.token ?? '').trim();
+    const disposition = req.query.disposition === 'inline' ? 'inline' : 'attachment';
 
     const ledger = loadLedger();
     const order = orderRef ? ledger.orders[orderRef] ?? null : null;
@@ -834,19 +1010,169 @@ async function startServer() {
       return;
     }
 
-    const safeFileName = path.basename(assetMeta!.storagePath || `${assetId}.txt`);
-    const resolvedPath = path.resolve(ASSETS_DIR, safeFileName);
-    if (!resolvedPath.startsWith(ASSETS_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
+    if (disposition === 'attachment') {
+      ledger.downloadCounts[assetId] = (ledger.downloadCounts[assetId] ?? 0) + 1;
+      saveLedger(ledger);
+    }
+
+    const resolvedAsset = assetMeta!;
+    if (resolvedAsset.sourceType === 'google_drive' && resolvedAsset.externalUrl) {
+      const driveId = extractGoogleDriveFileId(resolvedAsset.externalUrl);
+      if (!driveId) {
+        res.status(404).json({ error: 'رابط Google Drive غير صالح أو غير متاح.' });
+        return;
+      }
+      const targetUrl =
+        disposition === 'inline'
+          ? `https://drive.google.com/file/d/${driveId}/preview`
+          : `https://drive.google.com/uc?export=download&id=${driveId}`;
+      res.redirect(302, targetUrl);
+      return;
+    }
+
+    if (resolvedAsset.sourceType === 'external_url' && resolvedAsset.externalUrl) {
+      if (!isSafeExternalHttpUrl(resolvedAsset.externalUrl)) {
+        res.status(404).json({ error: 'الرابط الخارجي للملف غير متوفر أو غير آمن.' });
+        return;
+      }
+      res.redirect(302, resolvedAsset.externalUrl.trim());
+      return;
+    }
+
+    const resolvedPath = resolveConfinedDigitalAssetPath(resolvedAsset.storagePath || `${assetId}.pdf`);
+    if (!resolvedPath || !fs.existsSync(resolvedPath)) {
       res.status(404).json({ error: 'الملف الفعلي غير موجود على الخادم بعد.' });
       return;
     }
 
-    ledger.downloadCounts[assetId] = (ledger.downloadCounts[assetId] ?? 0) + 1;
-    saveLedger(ledger);
+    const ext = path.extname(resolvedPath).toLowerCase();
+    const contentType =
+      ext === '.pdf'
+        ? 'application/pdf'
+        : ext === '.txt' || ext === '.md'
+          ? 'text/plain; charset=utf-8'
+          : ext === '.csv'
+            ? 'text/csv; charset=utf-8'
+            : 'application/octet-stream';
 
+    const meaningfulName = sanitizeDigitalAssetDownloadName(
+      resolvedAsset.title,
+      resolvedAsset.storagePath,
+      resolvedAsset.fileType,
+      resolvedAsset.sourceType,
+      resolvedAsset.externalUrl,
+    );
+    const encodedUtf8 = encodeURIComponent(meaningfulName);
+    const asciiFallback = path.basename(resolvedPath).replace(/[^a-zA-Z0-9._-]/g, '-');
+
+    res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.download(resolvedPath, safeFileName);
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`,
+    );
+    res.sendFile(resolvedPath);
+  });
+
+  // Public & Admin Exam Document PDF Preview / Download Endpoint
+  app.get('/api/exam-documents/:id/pdf/:attachmentId', async (req, res) => {
+    const docId = req.params.id;
+    const attachmentId = req.params.attachmentId;
+    if (!isValidDocumentId(docId) || !isValidDocumentId(attachmentId)) {
+      res.status(400).json({ error: 'معرف الوثيقة أو المرفق غير صالح.' });
+      return;
+    }
+
+    const adminAuthResult = req.headers.authorization
+      ? await verifyAdminBearer(req.headers.authorization)
+      : null;
+    const adminUser = adminAuthResult && adminAuthResult.ok ? adminAuthResult.admin : null;
+
+    const registry = loadExamDocRegistry();
+    if (registry.deletedIds[docId]) {
+      res.status(404).json({ error: 'الوثيقة غير موجودة أو تم حذفها.' });
+      return;
+    }
+
+    let examDoc: ExamDocument | undefined = registry.documents[docId];
+    if (!examDoc) {
+      const fsDoc = await getFirestoreDoc<ExamDocument>('examDocuments', docId, adminUser?.token).catch(
+        () => null,
+      );
+      if (fsDoc) examDoc = fsDoc;
+    }
+    if (!examDoc) {
+      examDoc = SEED_EXAM_DOCUMENTS.find((d) => d.id === docId);
+    }
+
+    if (!examDoc) {
+      res.status(404).json({ error: 'لم يتم العثور على سجل الامتحان المطلوب.' });
+      return;
+    }
+    if (!examDoc.isPublished && !adminUser) {
+      res.status(403).json({ error: 'هذه الوثيقة غير منشورة للعموم حالياً.' });
+      return;
+    }
+
+    const attachment = (examDoc.attachments ?? []).find((a) => a.id === attachmentId);
+    if (!attachment || !attachment.isAvailable) {
+      res.status(404).json({ error: 'ملف PDF المحدد غير متوفر حالياً.' });
+      return;
+    }
+
+    const mode = req.query.mode === 'download' ? 'download' : 'preview';
+    const ledger = loadLedger();
+    if (mode === 'download') {
+      ledger.downloadCounts[`examdoc:${docId}`] = (ledger.downloadCounts[`examdoc:${docId}`] ?? 0) + 1;
+      saveLedger(ledger);
+    }
+
+    if (attachment.sourceType === 'google_drive') {
+      const driveId = attachment.externalUrl ? extractGoogleDriveFileId(attachment.externalUrl) : null;
+      if (!driveId) {
+        res.status(404).json({ error: 'رابط Google Drive غير صالح أو غير متاح.' });
+        return;
+      }
+      const targetUrl =
+        mode === 'download'
+          ? `https://drive.google.com/uc?export=download&id=${driveId}`
+          : `https://drive.google.com/file/d/${driveId}/preview`;
+      res.redirect(302, targetUrl);
+      return;
+    }
+
+    if (attachment.sourceType === 'external_url') {
+      if (!attachment.externalUrl || !isSafeExternalHttpUrl(attachment.externalUrl)) {
+        res.status(404).json({ error: 'الرابط الخارجي للملف غير متوفر أو غير آمن.' });
+        return;
+      }
+      res.redirect(302, attachment.externalUrl.trim());
+      return;
+    }
+
+    const resolvedPath = resolveConfinedExamPdfPath(attachment.storagePath);
+    if (!resolvedPath || !fs.existsSync(resolvedPath)) {
+      res.status(404).json({ error: 'ملف PDF غير موجود حالياً على الخادم.' });
+      return;
+    }
+
+    const meaningfulName = sanitizeDownloadFileName(
+      examDoc.title,
+      attachment.role,
+      attachment.fileName,
+    );
+    const encodedUtf8 = encodeURIComponent(meaningfulName);
+    const asciiFallback = path.basename(resolvedPath).replace(/[^a-zA-Z0-9._-]/g, '-');
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${mode === 'download' ? 'attachment' : 'inline'}; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`,
+    );
+    res.setHeader('Cache-Control', mode === 'download' ? 'private, no-store' : 'public, max-age=300');
+    res.sendFile(resolvedPath);
   });
 
   // Public Contact Form
@@ -1079,24 +1405,20 @@ async function startServer() {
         merged.set(a.id, a);
       }
     }
+    for (const a of SEED_DIGITAL_ASSETS) {
+      if (!registry.deletedIds[a.id] && !merged.has(a.id)) {
+        merged.set(a.id, a);
+      }
+    }
     for (const a of Object.values(registry.assets)) {
       if (!registry.deletedIds[a.id]) {
         merged.set(a.id, a);
       }
     }
 
-    const assets = Array.from(merged.values()).map((a) => {
-      const safeFile = a.storagePath ? path.basename(a.storagePath) : '';
-      const resolved = safeFile ? path.resolve(ASSETS_DIR, safeFile) : '';
-      const fileExists = Boolean(
-        resolved && resolved.startsWith(ASSETS_DIR + path.sep) && fs.existsSync(resolved),
-      );
-      return {
-        ...a,
-        downloadCount: (a.downloadCount ?? 0) + (ledger.downloadCounts[a.id] ?? 0),
-        fileExists,
-      };
-    });
+    const assets = Array.from(merged.values()).map((a) =>
+      hydrateDigitalAssetForClient(a, ledger, true),
+    );
 
     res.json({ assets });
   });
@@ -1120,12 +1442,14 @@ async function startServer() {
       return;
     }
 
-    const stem = path
-      .basename(rawBase, ext)
-      .replace(/[^a-zA-Z0-9._-]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '') || `asset-${Date.now()}`;
-    const safeName = `${stem}${ext}`;
+    const stem =
+      path
+        .basename(rawBase, ext)
+        .replace(/[^a-zA-Z0-9._-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '') || 'digital-book';
+    const uniqueSuffix = Date.now().toString(36);
+    const safeName = `${stem}-${uniqueSuffix}${ext}`;
     const target = path.resolve(ASSETS_DIR, safeName);
     if (!target.startsWith(ASSETS_DIR + path.sep)) {
       res.status(400).json({ error: 'مسار غير مسموح.' });
@@ -1136,11 +1460,20 @@ async function startServer() {
       const cleanBase64 = contentBase64.includes(',') ? contentBase64.split(',').pop()! : contentBase64;
       const buffer = Buffer.from(cleanBase64, 'base64');
       if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-        res.status(400).json({ error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (15 ميغابايت).' });
+        res.status(400).json({ error: 'حجم الملف غير صالح أو يتجاوز الحد المسموح (25 ميغابايت).' });
+        return;
+      }
+      if (ext === '.pdf' && (buffer.length < 16 || buffer.slice(0, 5).toString('ascii') !== '%PDF-')) {
+        res.status(400).json({ error: 'الملف المرفوع ليس ملف PDF حقيقياً (فشل التحقق من ترويسة %PDF-).' });
         return;
       }
       fs.writeFileSync(target, buffer);
-      res.json({ ok: true, storagePath: safeName, sizeBytes: buffer.length });
+      res.json({
+        ok: true,
+        storagePath: safeName,
+        sizeBytes: buffer.length,
+        fileType: ext.slice(1).toUpperCase(),
+      });
       return;
     }
 
@@ -1151,7 +1484,12 @@ async function startServer() {
         return;
       }
       fs.writeFileSync(target, buffer);
-      res.json({ ok: true, storagePath: safeName, sizeBytes: buffer.length });
+      res.json({
+        ok: true,
+        storagePath: safeName,
+        sizeBytes: buffer.length,
+        fileType: ext.slice(1).toUpperCase(),
+      });
       return;
     }
 
@@ -1164,7 +1502,20 @@ async function startServer() {
       res.status(400).json({ error: 'بيانات الأصل الرقمي غير مكتملة.' });
       return;
     }
+    const sourceType =
+      asset.sourceType === 'google_drive' || asset.sourceType === 'external_url'
+        ? asset.sourceType
+        : 'local';
+    if (sourceType !== 'local') {
+      const check = validateDigitalAssetExternalSource(sourceType, asset.externalUrl);
+      if (check.valid === false) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+    }
+
     const registry = loadAssetRegistry();
+    const existing = registry.assets[asset.id];
     const normalized: DigitalAsset = {
       id: asset.id,
       productId: asset.productId?.trim() || undefined,
@@ -1172,17 +1523,29 @@ async function startServer() {
       description: asset.description?.trim() ?? '',
       targetRole: asset.targetRole?.trim() ?? '',
       subject: asset.subject?.trim() ?? '',
-      fileType: asset.fileType?.trim() || 'وثيقة رقمية',
-      storagePath: asset.storagePath ? path.basename(asset.storagePath.trim()) : undefined,
+      fileType: asset.fileType?.trim() || 'PDF',
+      storagePath: asset.storagePath ? path.basename(asset.storagePath.trim()) : existing?.storagePath,
+      sourceType,
+      externalUrl: sourceType !== 'local' && asset.externalUrl ? asset.externalUrl.trim() : undefined,
+      fileSizeBytes:
+        typeof asset.fileSizeBytes === 'number' && asset.fileSizeBytes > 0
+          ? Math.round(asset.fileSizeBytes)
+          : existing?.fileSizeBytes,
+      pageCount:
+        typeof asset.pageCount === 'number' && asset.pageCount > 0
+          ? Math.round(asset.pageCount)
+          : existing?.pageCount,
       accessPolicy: asset.accessPolicy === 'paid_verified' ? 'paid_verified' : 'free',
       active: asset.active !== false,
-      downloadCount: Number(asset.downloadCount ?? 0),
-      createdAt: asset.createdAt || new Date().toISOString(),
+      downloadCount: Number(asset.downloadCount ?? existing?.downloadCount ?? 0),
+      createdAt: asset.createdAt || existing?.createdAt || new Date().toISOString(),
     };
     registry.assets[normalized.id] = normalized;
     delete registry.deletedIds[normalized.id];
     saveAssetRegistry(registry);
-    res.json({ ok: true, asset: normalized });
+
+    const ledger = loadLedger();
+    res.json({ ok: true, asset: hydrateDigitalAssetForClient(normalized, ledger, true) });
   });
 
   app.delete('/api/admin/digital-assets/:id', requireAdmin, (req, res) => {
@@ -1219,6 +1582,210 @@ async function startServer() {
     res.json({ messages: ledger.contactMessages });
   });
 
+  // Admin Exam Documents (PDF Library) Endpoints
+  app.get('/api/admin/exam-documents', requireAdmin, async (req: AdminRequest, res) => {
+    if (!canAccessAdminSection(req.adminUser?.role, req.adminUser?.permissions, 'exam_documents')) {
+      res.status(403).json({ error: 'ليست لديك صلاحية إدارة بنك الفروض والاختبارات.' });
+      return;
+    }
+    const ledger = loadLedger();
+    const registry = loadExamDocRegistry();
+    let fsDocs: ExamDocument[] = [];
+    try {
+      fsDocs = await runFirestoreQuery<ExamDocument>('examDocuments', undefined, undefined, req.adminUser!.token);
+    } catch {
+      fsDocs = [];
+    }
+
+    const merged = new Map<string, ExamDocument>();
+    const baseList = fsDocs.length > 0 ? fsDocs : SEED_EXAM_DOCUMENTS;
+    for (const d of baseList) {
+      if (!registry.deletedIds[d.id]) {
+        merged.set(d.id, d);
+      }
+    }
+    for (const d of Object.values(registry.documents)) {
+      if (!registry.deletedIds[d.id]) {
+        merged.set(d.id, d);
+      }
+    }
+
+    const documents = Array.from(merged.values())
+      .map((d) => hydrateExamDocumentForClient(d, ledger))
+      .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+
+    res.json({ documents });
+  });
+
+  app.post('/api/admin/exam-documents/upload', requireAdmin, (req: AdminRequest, res) => {
+    if (!canAccessAdminSection(req.adminUser?.role, req.adminUser?.permissions, 'exam_documents')) {
+      res.status(403).json({ error: 'ليست لديك صلاحية رفع ملفات الاختبارات.' });
+      return;
+    }
+    const { fileName, contentBase64 } = req.body as {
+      fileName?: string;
+      contentBase64?: string;
+    };
+    if (!fileName || !contentBase64) {
+      res.status(400).json({ error: 'يرجى اختيار ملف PDF صالح للرفع.' });
+      return;
+    }
+
+    const rawBase = path.basename(fileName).trim();
+    const ext = path.extname(rawBase).toLowerCase();
+    if (ext !== '.pdf') {
+      res.status(400).json({ error: 'يُسمح برفع ملفات بصيغة PDF فقط (.pdf).' });
+      return;
+    }
+
+    const cleanBase64 = contentBase64.includes(',') ? contentBase64.split(',').pop()! : contentBase64;
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length < 16 || buffer.length > MAX_PDF_UPLOAD_BYTES) {
+      res.status(400).json({ error: 'حجم ملف PDF غير صالح أو يتجاوز الحد المسموح (20 ميغابايت).' });
+      return;
+    }
+
+    // Strict PDF magic-byte verification
+    if (buffer.slice(0, 5).toString('ascii') !== '%PDF-') {
+      res.status(400).json({ error: 'الملف المرفوع ليس ملف PDF حقيقياً (فشل التحقق من ترويسة %PDF-).' });
+      return;
+    }
+
+    const stem =
+      path
+        .basename(rawBase, ext)
+        .replace(/[^a-zA-Z0-9._-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '') || 'exam-doc';
+    const uniqueSuffix = Date.now().toString(36);
+    const safeName = `${stem}-${uniqueSuffix}.pdf`;
+    const target = path.resolve(EXAM_PDFS_DIR, safeName);
+    if (!target.startsWith(EXAM_PDFS_DIR + path.sep)) {
+      res.status(400).json({ error: 'مسار حفظ غير مسموح.' });
+      return;
+    }
+
+    fs.writeFileSync(target, buffer);
+    res.json({
+      ok: true,
+      storagePath: safeName,
+      fileName: rawBase,
+      fileSizeBytes: buffer.length,
+    });
+  });
+
+  app.post('/api/admin/exam-documents/save', requireAdmin, (req: AdminRequest, res) => {
+    if (!canAccessAdminSection(req.adminUser?.role, req.adminUser?.permissions, 'exam_documents')) {
+      res.status(403).json({ error: 'ليست لديك صلاحية تعديل سجلات الاختبارات.' });
+      return;
+    }
+    const payload = req.body as Partial<ExamDocument>;
+    const validation = validateExamDocumentInput(payload);
+    if (validation.valid === false) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const registry = loadExamDocRegistry();
+    const existing = registry.documents[payload.id!];
+
+    const normalized: ExamDocument = {
+      id: payload.id!.trim(),
+      title: payload.title!.trim().slice(0, 220),
+      slug: payload.slug!.trim().toLowerCase().slice(0, 160),
+      description: (payload.description ?? '').trim().slice(0, 4000),
+      educationLevel: payload.educationLevel!,
+      gradeLabel: payload.gradeLabel!.trim().slice(0, 120),
+      subject: payload.subject!.trim().slice(0, 120),
+      academicYear: payload.academicYear!.trim().slice(0, 30),
+      term: payload.term!,
+      examType: payload.examType!,
+      durationMinutes:
+        typeof payload.durationMinutes === 'number' && payload.durationMinutes > 0
+          ? Math.min(600, Math.round(payload.durationMinutes))
+          : undefined,
+      publishedDate: (payload.publishedDate || nowIso.slice(0, 10)).slice(0, 30),
+      isPublished: payload.isPublished !== false,
+      downloadCount: Number(existing?.downloadCount ?? payload.downloadCount ?? 0),
+      attachments: payload.attachments!.slice(0, 12).map((att) => ({
+        id: att.id.trim(),
+        title: (att.title || 'ملف PDF').trim().slice(0, 200),
+        role:
+          att.role === 'model_answer' || att.role === 'supplement'
+            ? att.role
+            : 'question_paper',
+        sourceType:
+          att.sourceType === 'google_drive' || att.sourceType === 'external_url'
+            ? att.sourceType
+            : 'local',
+        storagePath: att.storagePath ? path.basename(att.storagePath.trim()) : undefined,
+        externalUrl: att.externalUrl ? att.externalUrl.trim() : undefined,
+        fileName: (att.fileName || 'exam-document.pdf').trim().slice(0, 200),
+        fileSizeBytes:
+          typeof att.fileSizeBytes === 'number' && att.fileSizeBytes > 0
+            ? Math.round(att.fileSizeBytes)
+            : undefined,
+        pageCount:
+          typeof att.pageCount === 'number' && att.pageCount > 0
+            ? Math.round(att.pageCount)
+            : undefined,
+        isAvailable: att.isAvailable !== false,
+      })),
+      createdAt: existing?.createdAt || payload.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    registry.documents[normalized.id] = normalized;
+    delete registry.deletedIds[normalized.id];
+    saveExamDocRegistry(registry);
+
+    const ledger = loadLedger();
+    res.json({ ok: true, document: hydrateExamDocumentForClient(normalized, ledger) });
+  });
+
+  app.delete('/api/admin/exam-documents/:id', requireAdmin, (req: AdminRequest, res) => {
+    if (!canAccessAdminSection(req.adminUser?.role, req.adminUser?.permissions, 'exam_documents')) {
+      res.status(403).json({ error: 'ليست لديك صلاحية حذف سجلات الاختبارات.' });
+      return;
+    }
+    const docId = req.params.id;
+    if (!isValidDocumentId(docId)) {
+      res.status(400).json({ error: 'معرف الوثيقة غير صالح.' });
+      return;
+    }
+    const registry = loadExamDocRegistry();
+    const existing = registry.documents[docId] ?? SEED_EXAM_DOCUMENTS.find((d) => d.id === docId);
+    delete registry.documents[docId];
+    registry.deletedIds[docId] = true;
+    saveExamDocRegistry(registry);
+
+    if (existing?.attachments) {
+      for (const att of existing.attachments) {
+        if (att.sourceType === 'local' && att.storagePath) {
+          const safeName = path.basename(att.storagePath);
+          const stillReferenced =
+            Object.values(registry.documents).some((d) =>
+              d.attachments.some((a) => a.storagePath && path.basename(a.storagePath) === safeName),
+            ) ||
+            SEED_EXAM_DOCUMENTS.some(
+              (d) =>
+                !registry.deletedIds[d.id] &&
+                d.attachments.some((a) => a.storagePath && path.basename(a.storagePath) === safeName),
+            );
+          if (!stillReferenced) {
+            const target = resolveConfinedExamPdfPath(safeName);
+            if (target && fs.existsSync(target)) {
+              fs.unlinkSync(target);
+            }
+          }
+        }
+      }
+    }
+
+    res.json({ ok: true });
+  });
+
   // SEO robots.txt & sitemap.xml
   app.get('/robots.txt', (req, res) => {
     const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
@@ -1243,8 +1810,7 @@ async function startServer() {
       '/',
       '/books',
       '/digital-library',
-      '/tests',
-      '/courses',
+      '/exam-documents',
       '/articles',
       '/about',
       '/contact',
@@ -1254,8 +1820,7 @@ async function startServer() {
       ...snapshot.categories.map((c) => `/categories/${c.slug}`),
       ...snapshot.products.map((p) => `/books/${p.slug}`),
       ...snapshot.articles.map((a) => `/articles/${a.slug}`),
-      ...snapshot.courses.map((c) => `/courses/${c.slug}`),
-      ...snapshot.exams.map((e) => `/tests/${e.id}`),
+      ...snapshot.examDocuments.map((d) => `/exam-documents/${d.slug}`),
     ];
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>

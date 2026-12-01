@@ -42,18 +42,15 @@ export function Header() {
         </Link>
 
         {/* Zone 2: Concise Navigation Links */}
-        <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-7">
+        <nav aria-label="التنقل الرئيسي" className="hidden lg:flex items-center gap-5 xl:gap-7">
           <NavLink to="/books" className={navLinkClass}>
             الكتب والأدلة
           </NavLink>
+          <NavLink to="/exam-documents" className={navLinkClass}>
+            بنك الاختبارات
+          </NavLink>
           <NavLink to="/digital-library" className={navLinkClass}>
             المكتبة الرقمية
-          </NavLink>
-          <NavLink to="/tests" className={navLinkClass}>
-            الاختبارات
-          </NavLink>
-          <NavLink to="/courses" className={navLinkClass}>
-            التكوين
           </NavLink>
           <NavLink to="/articles" className={navLinkClass}>
             المقالات
@@ -108,7 +105,7 @@ export function Header() {
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="ابحث عن كتاب، مسابقة توظيف، تشريع مدرسي، أو اختبار..."
+              placeholder="ابحث عن كتاب، مسابقة توظيف، تشريع مدرسي، أو موضوع امتحان PDF..."
               className="flex-1 bg-white border border-slate-300 rounded-lg px-4 py-2 text-sm text-slate-900 focus:border-[#2D8FCB]"
               autoFocus
             />
@@ -136,25 +133,18 @@ export function Header() {
             الكتب والأدلة
           </Link>
           <Link
+            to="/exam-documents"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            بنك الفروض والاختبارات PDF
+          </Link>
+          <Link
             to="/digital-library"
             onClick={() => setMobileMenuOpen(false)}
             className="block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             المكتبة الرقمية
-          </Link>
-          <Link
-            to="/tests"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            الاختبارات التفاعلية
-          </Link>
-          <Link
-            to="/courses"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            التكوين المهني
           </Link>
           <Link
             to="/articles"

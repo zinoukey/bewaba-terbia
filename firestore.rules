@@ -110,7 +110,7 @@ service cloud.firestore {
 
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['brandNameAr', 'currency', 'deliveryConfig', 'updatedAt'])
-        && data.keys().hasOnly(['brandNameAr', 'brandNameFr', 'tagline', 'currency', 'contactEmail', 'contactPhone', 'contactAddress', 'deliveryConfig', 'seoDefaults', 'socialLinks', 'legalPages', 'updatedAt'])
+        && data.keys().hasOnly(['brandNameAr', 'brandNameFr', 'tagline', 'currency', 'contactEmail', 'contactPhone', 'contactAddress', 'deliveryConfig', 'seoDefaults', 'socialLinks', 'legalPages', 'adsenseConfig', 'updatedAt'])
         && data.brandNameAr is string && data.brandNameAr.size() >= 2 && data.brandNameAr.size() <= 120
         && isOptionalString(data, 'brandNameFr', 120)
         && isOptionalString(data, 'tagline', 260)
@@ -122,6 +122,15 @@ service cloud.firestore {
         && (!( 'seoDefaults' in data ) || data.seoDefaults is map)
         && (!( 'socialLinks' in data ) || data.socialLinks is map)
         && (!( 'legalPages' in data ) || data.legalPages is map)
+        && (!( 'adsenseConfig' in data ) || (
+          data.adsenseConfig is map
+          && data.adsenseConfig.keys().hasOnly(['enabled', 'clientId', 'testMode', 'bottomAd', 'sidebarAd'])
+          && (!( 'enabled' in data.adsenseConfig ) || data.adsenseConfig.enabled is bool)
+          && (!( 'clientId' in data.adsenseConfig ) || (data.adsenseConfig.clientId is string && data.adsenseConfig.clientId.size() <= 40))
+          && (!( 'testMode' in data.adsenseConfig ) || data.adsenseConfig.testMode is bool)
+          && (!( 'bottomAd' in data.adsenseConfig ) || data.adsenseConfig.bottomAd is map)
+          && (!( 'sidebarAd' in data.adsenseConfig ) || data.adsenseConfig.sidebarAd is map)
+        ))
         && data.updatedAt is timestamp;
     }
 
@@ -247,6 +256,27 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidExamDocument(data) {
+      return data.keys().hasAll(['title', 'slug', 'educationLevel', 'gradeLabel', 'subject', 'academicYear', 'term', 'examType', 'isPublished', 'attachments', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'slug', 'description', 'educationLevel', 'gradeLabel', 'subject', 'academicYear', 'term', 'examType', 'durationMinutes', 'publishedDate', 'isPublished', 'downloadCount', 'attachments', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 220
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9-]+$')
+        && isOptionalString(data, 'description', 4000)
+        && data.educationLevel in ['primary', 'middle', 'secondary']
+        && data.gradeLabel is string && data.gradeLabel.size() >= 2 && data.gradeLabel.size() <= 120
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && data.term in ['first', 'second', 'third', 'annual']
+        && data.examType in ['test', 'examination', 'official_exam', 'practice_exam']
+        && isOptionalNumber(data, 'durationMinutes')
+        && isOptionalString(data, 'publishedDate', 30)
+        && data.isPublished is bool
+        && isOptionalNumber(data, 'downloadCount')
+        && data.attachments is list && data.attachments.size() >= 1 && data.attachments.size() <= 12 && data.attachments[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection Rules
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().isPublished == true || isAdmin());
@@ -368,6 +398,17 @@ service cloud.firestore {
       allow create: if isValidId(messageId) && isAdmin() && isValidContactMessage(incoming()) && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    match /examDocuments/{examDocumentId} {
+      allow get: if isValidId(examDocumentId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(examDocumentId) && isAdmin() && isValidExamDocument(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(examDocumentId) && isAdmin() && isValidExamDocument(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(examDocumentId) && isAdmin();
     }
   }
 }

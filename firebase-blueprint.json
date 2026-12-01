@@ -87,6 +87,7 @@
         "seoDefaults": { "type": "object" },
         "socialLinks": { "type": "object" },
         "legalPages": { "type": "object" },
+        "adsenseConfig": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["brandNameAr", "currency", "deliveryConfig"]
@@ -242,6 +243,30 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "subject", "message"]
+    },
+    "ExamDocument": {
+      "title": "ExamDocument",
+      "description": "Educational exam paper and PDF attachments (question paper, separate model answer, supplements).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 220 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "educationLevel": { "type": "string", "enum": ["primary", "middle", "secondary"] },
+        "gradeLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "term": { "type": "string", "enum": ["first", "second", "third", "annual"] },
+        "examType": { "type": "string", "enum": ["test", "examination", "official_exam", "practice_exam"] },
+        "durationMinutes": { "type": "number" },
+        "publishedDate": { "type": "string", "maxLength": 30 },
+        "isPublished": { "type": "boolean" },
+        "downloadCount": { "type": "number" },
+        "attachments": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "educationLevel", "gradeLabel", "subject", "academicYear", "term", "examType", "isPublished", "attachments"]
     }
   },
   "firestore": {
@@ -300,6 +325,10 @@
     "/contactMessages/{messageId}": {
       "schema": { "$ref": "#/entities/ContactMessage" },
       "description": "Visitor contact inquiries (admin read only)."
+    },
+    "/examDocuments/{examDocumentId}": {
+      "schema": { "$ref": "#/entities/ExamDocument" },
+      "description": "Educational PDF exam papers, official exams, and separate model answers."
     }
   }
 }
